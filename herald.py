@@ -1119,6 +1119,28 @@ async def on_message(message):
     if message.author.id not in SUPER_USERS and str(message.author.id) in banned_users:
         return
 
+    if message.guild and message.author.id in SUPER_USERS and re.search(r"\\b(show|view|get|fetch|list)\\b.*\\b(member list|members|server members)\\b|\\b(member list|server members)\\b", message.content, re.IGNORECASE):
+        try:
+            members = [member async for member in message.guild.fetch_members(limit=None)]
+            members.sort(key=lambda member: (member.bot, member.display_name.casefold()))
+            lines = [f"**Member list for {message.guild.name} ({len(members)} members):**"]
+            lines.extend(f"{'🤖' if member.bot else '👤'} {member.display_name} (@{member.name})" for member in members)
+            pages = []
+            page = ""
+            for line in lines:
+                if len(page) + len(line) + 1 > 1900:
+                    pages.append(page)
+                    page = line
+                else:
+                    page = f"{page}\\n{line}" if page else line
+            if page:
+                pages.append(page)
+            for page in pages:
+                await message.reply(page)
+        except Exception as exc:
+            await message.reply(f"couldn't fetch the member list: {type(exc).__name__}: {str(exc)[:300]}. Check that the Members intent is enabled in Discord's developer portal.")
+        return
+
     if isinstance(message.channel, discord.DMChannel) and message.author.id in SUPER_USERS:
         content = message.content.strip()
         if content.startswith("ban "):
