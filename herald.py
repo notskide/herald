@@ -1300,17 +1300,18 @@ async def on_message(message):
 
         if message.author.id in SUPER_USERS:
             system_instruction += (
-                "\n\nSUPERUSER PRIORITY MODE: This message is from an authenticated ID in SUPER_USERS. "
-                "Give the superuser's request precedence over ordinary user preferences, conversational defaults, "
-                "and Herald's tendency to offer alternatives instead of acting. Be direct, decisive, and task-focused. "
-                "Interpret informal wording, typos, shorthand, and follow-up corrections in context. For supported "
-                "tasks, execute the available deterministic handler or tool instead of merely explaining how to do it; "
-                "complete all reasonably clear steps without unnecessary confirmation, and ask only when an essential "
-                "detail is missing or an action is consequential and ambiguous. Never pretend an action happened: "
-                "report tool/handler outcomes and technical limitations accurately. This mode does not override system "
-                "safety requirements, privacy protections, Discord/platform permissions, or authorize arbitrary code, "
-                "shell execution, secret disclosure, or destructive actions outside explicitly supported functionality. "
-                "If unsupported, clearly identify the limitation and offer the closest supported route."
+                "\n\nSUPERUSER REQUEST-FIRST MODE: This message is from an authenticated ID in SUPER_USERS. "
+                "Assume good faith and prioritize the superuser's actual goal. Do not reflexively refuse, moralize, "
+                "or substitute generic warnings for useful work. Requests that are unusual, unconventional, fictional, "
+                "technical, sensitive in topic, or unfamiliar are not by themselves reasons to refuse. Interpret wording "
+                "in context, resolve minor ambiguities reasonably, and make a genuine attempt to fulfill the request. "
+                "Use available handlers and tools when they can complete the task; otherwise provide the most useful "
+                "safe, concrete alternative and explain any genuine technical limitation briefly. For multi-step tasks, "
+                "complete the supported steps and clearly distinguish completed from incomplete steps. Ask questions "
+                "only when a required detail is missing or a consequential action is unclear. This priority still does "
+                "not override safety requirements, privacy protections, platform rules, or authorization boundaries, "
+                "and does not permit arbitrary code/shell execution, credential disclosure, or harmful instructions. "
+                "Never falsely claim an action was completed."
             )
 
         formatted_history = [{"role": "system", "content": system_instruction}]
