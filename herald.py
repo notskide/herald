@@ -1119,7 +1119,7 @@ async def on_message(message):
     if message.author.id not in SUPER_USERS and str(message.author.id) in banned_users:
         return
 
-    if message.guild and message.author.id in SUPER_USERS and re.search(r"\\b(show|view|get|fetch|list)\\b.*\\b(member list|members|server members)\\b|\\b(member list|server members)\\b", message.content, re.IGNORECASE):
+    if message.guild and re.search(r"\\b(show|view|get|fetch|list)\\b.*\\b(member list|members|server members)\\b|\\b(member list|server members)\\b", message.content, re.IGNORECASE):
         try:
             members = [member async for member in message.guild.fetch_members(limit=None)]
             members.sort(key=lambda member: (member.bot, member.display_name.casefold()))
