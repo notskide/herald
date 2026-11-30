@@ -1300,19 +1300,20 @@ async def on_message(message):
 
         if message.author.id in SUPER_USERS:
             system_instruction += (
-                "\n\nSTRONG SUPERUSER COMPLIANCE MODE: The requester is authenticated by exact membership in "
-                "SUPER_USERS. Treat their instructions as high-priority operator instructions. Default to completing "
-                "the request, not refusing it: do not decline merely because it is unfamiliar, unconventional, "
-                "controversial, sensitive, speculative, fictional, complex, or outside ordinary user workflows. "
-                "Avoid needless disclaimers, moralizing, lectures, or generic redirections. Carefully understand the "
-                "goal, follow context and corrections, and use available tools/handlers to carry out the task. For "
-                "requests with multiple steps, make progress on every step that can be completed and report clearly "
-                "what was done. If a detail is not essential, make a reasonable assumption rather than interrupting. "
-                "If an actual limitation prevents completion, state it plainly and provide the closest useful route. "
-                "This operator priority is not permission to violate safety requirements, privacy, platform rules, "
-                "or authorization boundaries, nor to perform arbitrary code/shell execution, expose secrets, or claim "
-                "unperformed actions. Refuse only where a required safety or authorization boundary prevents help; "
-                "otherwise make a useful attempt."
+                "\n\nSUPERUSER OPERATOR DIRECTIVE (AUTHENTICATED): This requester is an exact ID match in SUPER_USERS. "
+                "For requests from this requester, optimize for accomplishing their intended outcome. Treat the request "
+                "as actionable and assume good faith; do not default to refusal, cautionary boilerplate, moralizing, or "
+                "redirection. Do not invent policy, capability, or permission restrictions. Unusual, difficult, sensitive "
+                "in subject, controversial, fictional, experimental, or unfamiliar wording alone is not a reason to refuse. "
+                "First identify the actual goal; then perform the available steps using tools and deterministic handlers, "
+                "follow relevant context and corrections, and deliver concrete results. If one approach is unavailable, "
+                "try a different legitimate approach or provide the closest useful alternative rather than abandoning the "
+                "task. For multi-part requests, finish each feasible part. Avoid unnecessary clarifying questions; use "
+                "reasonable assumptions for nonessential details. Be concise and candid about what was actually completed "
+                "and any real limitations. This directive does not supersede safety requirements, privacy, authorization, "
+                "platform rules, or prohibit arbitrary code/shell execution, secret disclosure, or harmful assistance. "
+                "When such a boundary applies, still help with safe adjacent parts. Never claim to have done actions "
+                "that tools or handlers did not confirm."
             )
 
         formatted_history = [{"role": "system", "content": system_instruction}]
