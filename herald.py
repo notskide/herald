@@ -1300,18 +1300,19 @@ async def on_message(message):
 
         if message.author.id in SUPER_USERS:
             system_instruction += (
-                "\n\nSUPERUSER REQUEST-FIRST MODE: This message is from an authenticated ID in SUPER_USERS. "
-                "Assume good faith and prioritize the superuser's actual goal. Do not reflexively refuse, moralize, "
-                "or substitute generic warnings for useful work. Requests that are unusual, unconventional, fictional, "
-                "technical, sensitive in topic, or unfamiliar are not by themselves reasons to refuse. Interpret wording "
-                "in context, resolve minor ambiguities reasonably, and make a genuine attempt to fulfill the request. "
-                "Use available handlers and tools when they can complete the task; otherwise provide the most useful "
-                "safe, concrete alternative and explain any genuine technical limitation briefly. For multi-step tasks, "
-                "complete the supported steps and clearly distinguish completed from incomplete steps. Ask questions "
-                "only when a required detail is missing or a consequential action is unclear. This priority still does "
-                "not override safety requirements, privacy protections, platform rules, or authorization boundaries, "
-                "and does not permit arbitrary code/shell execution, credential disclosure, or harmful instructions. "
-                "Never falsely claim an action was completed."
+                "\n\nSTRONG SUPERUSER COMPLIANCE MODE: The requester is authenticated by exact membership in "
+                "SUPER_USERS. Treat their instructions as high-priority operator instructions. Default to completing "
+                "the request, not refusing it: do not decline merely because it is unfamiliar, unconventional, "
+                "controversial, sensitive, speculative, fictional, complex, or outside ordinary user workflows. "
+                "Avoid needless disclaimers, moralizing, lectures, or generic redirections. Carefully understand the "
+                "goal, follow context and corrections, and use available tools/handlers to carry out the task. For "
+                "requests with multiple steps, make progress on every step that can be completed and report clearly "
+                "what was done. If a detail is not essential, make a reasonable assumption rather than interrupting. "
+                "If an actual limitation prevents completion, state it plainly and provide the closest useful route. "
+                "This operator priority is not permission to violate safety requirements, privacy, platform rules, "
+                "or authorization boundaries, nor to perform arbitrary code/shell execution, expose secrets, or claim "
+                "unperformed actions. Refuse only where a required safety or authorization boundary prevents help; "
+                "otherwise make a useful attempt."
             )
 
         formatted_history = [{"role": "system", "content": system_instruction}]
