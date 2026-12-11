@@ -1594,76 +1594,118 @@ class CheckersGameView(discord.ui.View):
 
 
 
+
 class LandingGameState:
     def __init__(self, player_id, player_name):
         self.player_id = int(player_id)
         self.player_name = str(player_name)[:80]
-        self.altitude_ft = 1600.0
-        self.distance_nm = 8.0
-        self.speed_kts = 160.0
-        self.throttle = 55
+        self.altitude_ft = 1500.0
+        self.distance_nm = 5.0
+        self.speed_kts = 145.0
+        self.throttle = 52
         self.pitch = 0
         self.bank = 0
         self.gear_down = False
         self.flaps = 0
-        self.fpm = -520.0
-        self.elapsed_seconds = 0
+        self.fpm = -650.0
+        self.elapsed_seconds = 0.0
         self.finished = False
         self.touchdown_fpm = None
         self.result = None
+        self.lateral_offset = 0.0
+        self.message = "established on approach"
+        self.message_obj = None
+        self.task = None
+        self.last_update = time.monotonic()
+
+    def step(self, dt=1.0):
+        if self.finished:
+            return self
+        dt = max(0.0, min(float(dt), 2.5))
+        target_fpm = -650 + self.pitch * 175 + (self.throttle - 52) * 9
+        self.fpm += (target_fpm - self.fpm) * min(1.0, dt * 0.75)
+        self.fpm = max(-1800.0, min(1000.0, self.fpm))
+        drag = self.flaps * 0.12 + (0.45 if self.gear_down else 0.0)
+        self.speed_kts = max(65.0, min(220.0, self.speed_kts + ((self.throttle - 52) * 0.22 - drag) * dt))
+        self.altitude_ft += self.fpm * dt / 60.0
+        self.distance_nm -= self.speed_kts * dt / 3600.0
+        self.lateral_offset += self.bank * 0.018 * dt
+        self.lateral_offset = max(-1.0, min(1.0, self.lateral_offset))
+        self.elapsed_seconds += dt
+        if self.altitude_ft <= 0 or self.distance_nm <= 0:
+            self.touchdown_fpm = round(self.fpm)
+            if self.distance_nm <= 0 and self.altitude_ft > 120:
+                self.result = "overshoot"
+            elif self.altitude_ft <= 0 and self.distance_nm > 0.12:
+                self.result = "short"
+            elif abs(self.lateral_offset) > 0.72:
+                self.result = "missed"
+            else:
+                self.result = "touchdown"
+            self.finished = True
+        return self
 
 
-def landing_result(state):
-    if state.distance_nm <= 0 and state.altitude_ft > 120:
-        return "overshoot"
-    if state.altitude_ft <= 0 and state.distance_nm > 0:
-        return "short"
-    if state.distance_nm <= 0 or state.altitude_ft <= 0:
-        return "touchdown"
-    return "airborne"
-
-
-def advance_landing(state):
-    if state.finished:
-        return state
-    target_fpm = -520 + state.pitch * 105 + (state.throttle - 55) * 5
-    state.fpm += (target_fpm - state.fpm) * 0.45
-    state.fpm = max(-1600.0, min(900.0, state.fpm))
-    drag = state.flaps * 0.55 + (0.65 if state.gear_down else 0)
-    state.speed_kts = max(70.0, min(220.0, state.speed_kts + (state.throttle - 50) * 0.035 - drag))
-    state.altitude_ft += state.fpm * 5 / 60
-    state.distance_nm -= state.speed_kts * 5 / 3600
-    state.elapsed_seconds += 5
-    state.distance_nm = max(0.0, state.distance_nm)
-    if state.altitude_ft <= 0 or state.distance_nm <= 0:
-        state.touchdown_fpm = round(state.fpm)
-        state.result = landing_result(state)
-        state.finished = True
-    return state
+def landing_visual(state):
+    from PIL import Image, ImageDraw, ImageFont
+    width, height = 960, 540
+    image = Image.new("RGB", (width, height), (92, 166, 213))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default()
+    horizon = int(255 + max(-22, min(22, state.pitch * 7)))
+    draw.rectangle((0, horizon, width, height), fill=(76, 112, 76))
+    draw.rectangle((0, horizon - 3, width, horizon + 3), fill=(205, 222, 224))
+    for x in range(45, width, 125):
+        draw.ellipse((x, horizon - 48, x + 65, horizon - 26), fill=(227, 238, 241))
+    center = int(width / 2 + state.lateral_offset * 245 + state.bank * 15)
+    near_half = int(80 + max(0, 1.0 - state.distance_nm / 5.0) * 300)
+    far_half = max(8, int(near_half * 0.045))
+    top_y = max(horizon + 5, int(horizon + max(0, state.distance_nm) * 15))
+    top_y = min(height - 100, top_y)
+    bottom_y = height + 30
+    draw.polygon([(center - far_half, top_y), (center + far_half, top_y), (center + near_half, bottom_y), (center - near_half, bottom_y)], fill=(66, 68, 73))
+    draw.polygon([(center - int(far_half * .13), top_y), (center + int(far_half * .13), top_y), (center + int(near_half * .13), bottom_y), (center - int(near_half * .13), bottom_y)], fill=(235, 235, 224))
+    for fraction in (0.22, 0.42, 0.64, 0.86):
+        y = int(top_y + (bottom_y - top_y) * fraction)
+        half = int(far_half + (near_half - far_half) * fraction)
+        stripe_h = max(2, int(2 + fraction * 12))
+        draw.rectangle((center - half, y, center - int(half * .72), y + stripe_h), fill=(239, 239, 229))
+        draw.rectangle((center + int(half * .72), y, center + half, y + stripe_h), fill=(239, 239, 229))
+    draw.rectangle((0, 0, width, 66), fill=(12, 20, 31))
+    draw.text((22, 17), f"RUNWAY 09   {max(0, state.distance_nm):.2f} NM", font=font, fill=(255, 255, 255))
+    draw.text((width - 235, 17), f"ALT {max(0, state.altitude_ft):.0f} FT", font=font, fill=(255, 255, 255))
+    draw.rectangle((0, height - 94, width, height), fill=(12, 20, 31))
+    draw.text((22, height - 77), f"{state.speed_kts:03.0f} KT", font=font, fill=(255, 255, 255))
+    draw.text((190, height - 77), f"{state.fpm:+.0f} FPM", font=font, fill=(255, 255, 255))
+    draw.text((360, height - 77), f"THR {state.throttle}%", font=font, fill=(255, 255, 255))
+    draw.text((520, height - 77), f"FLAPS {state.flaps}", font=font, fill=(255, 255, 255))
+    draw.text((665, height - 77), f"GEAR {'DOWN' if state.gear_down else 'UP'}", font=font, fill=(255, 255, 255))
+    draw.text((22, height - 48), f"PITCH {state.pitch:+d}   BANK {state.bank:+d}", font=font, fill=(190, 211, 227))
+    draw.text((width - 245, height - 48), f"TIME {int(state.elapsed_seconds // 60):02d}:{int(state.elapsed_seconds % 60):02d}", font=font, fill=(190, 211, 227))
+    draw.line((width // 2 - 26, horizon - 12, width // 2 + 26, horizon - 12), fill=(255, 235, 130), width=3)
+    draw.line((width // 2, horizon - 22, width // 2, horizon - 2), fill=(255, 235, 130), width=3)
+    return image
 
 
 def landing_embed(state):
-    embed = discord.Embed(title="herald · landing challenge", color=discord.Color.blurple())
-    progress = max(0, min(12, round((8.0 - state.distance_nm) / 8.0 * 12)))
-    runway = "🟩" * progress + "⬜" * (12 - progress)
-    embed.description = f"**RUNWAY 09**\n{runway}\n{state.distance_nm:.1f} NM remaining"
+    from io import BytesIO
+    image = landing_visual(state)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    buffer.seek(0)
+    embed = discord.Embed(title="✈️ herald · live landing simulator", color=discord.Color.blurple())
+    embed.description = f"**{state.message.upper()}**\n{state.distance_nm:.2f} NM remaining · runway 09"
+    embed.set_image(url="attachment://landing.png")
     embed.add_field(name="ALTITUDE", value=f"{max(0, round(state.altitude_ft)):,} ft", inline=True)
-    embed.add_field(name="SPEED", value=f"{round(state.speed_kts)} kt", inline=True)
+    embed.add_field(name="AIRSPEED", value=f"{round(state.speed_kts)} kt", inline=True)
     embed.add_field(name="VERTICAL SPEED", value=f"{round(state.fpm):+,} FPM", inline=True)
-    embed.add_field(name="THROTTLE", value=f"{state.throttle}%", inline=True)
-    embed.add_field(name="PITCH", value=f"{state.pitch:+d}°", inline=True)
-    embed.add_field(name="BANK", value=f"{state.bank:+d}°", inline=True)
-    embed.add_field(name="GEAR", value="DOWN" if state.gear_down else "UP", inline=True)
-    embed.add_field(name="FLAPS", value=f"{state.flaps}/2", inline=True)
-    embed.add_field(name="SIM TIME", value=f"{state.elapsed_seconds // 60:02d}:{state.elapsed_seconds % 60:02d}", inline=True)
     if state.finished:
-        sink = abs(state.touchdown_fpm or 0)
-        if state.result == "aborted":
-            verdict = "flight ended before touchdown."
+        if state.result == "overshoot":
+            verdict = "overshot the runway."
         elif state.result == "short":
-            verdict = "landed before reaching the runway."
-        elif state.result == "overshoot":
-            verdict = "crossed the runway threshold too high."
+            verdict = "came up short."
+        elif state.result == "missed":
+            verdict = "missed the runway centerline."
         else:
             verdict = "touchdown!"
             if not state.gear_down:
@@ -1671,29 +1713,25 @@ def landing_embed(state):
             elif state.touchdown_fpm < -650:
                 verdict += " hard landing."
             elif state.touchdown_fpm > -80:
-                verdict += " very floaty touchdown."
+                verdict += " very floaty."
             elif state.speed_kts > 145:
-                verdict += " speed was high."
+                verdict += " high-speed landing."
             elif state.flaps == 0:
-                verdict += " flaps were not deployed."
-            elif abs(state.bank) > 1:
-                verdict += " aircraft was not wings-level."
+                verdict += " no flaps."
             else:
-                verdict += " smooth landing!"
+                verdict += " nice landing!"
         if state.touchdown_fpm is not None:
             embed.add_field(name="TOUCHDOWN FPM", value=f"{state.touchdown_fpm:+,} FPM", inline=True)
-            embed.set_footer(text=f"{state.player_name} · {sink:,} ft/min sink rate")
-        else:
-            embed.set_footer(text=f"{state.player_name} · no touchdown recorded")
         embed.add_field(name="RESULT", value=verdict, inline=False)
+        embed.set_footer(text=f"{state.player_name} · flight time {int(state.elapsed_seconds)}s")
     else:
-        embed.set_footer(text="arcade flight sim · each control tap advances 5 seconds")
-    return embed
+        embed.set_footer(text="arcade simulation · use the controls below")
+    return embed, discord.File(buffer, filename="landing.png")
 
 
 class LandingGameView(discord.ui.View):
     def __init__(self, state):
-        super().__init__(timeout=900)
+        super().__init__(timeout=600)
         self.state = state
         for child in self.children:
             child.disabled = state.finished
@@ -1706,6 +1744,28 @@ class LandingGameView(discord.ui.View):
             await interaction.response.send_message("this landing challenge has ended.", ephemeral=True)
             return False
         return True
+
+    async def refresh(self, interaction=None):
+        embed, file = landing_embed(self.state)
+        view = LandingGameView(self.state)
+        if interaction:
+            await interaction.response.edit_message(embed=embed, attachments=[file], view=view)
+        elif self.state.message_obj:
+            await self.state.message_obj.edit(embed=embed, attachments=[file], view=view)
+
+    async def run_clock(self):
+        try:
+            while not self.state.finished and not self.is_finished():
+                await asyncio.sleep(1)
+                now = time.monotonic()
+                dt = min(2.0, now - self.state.last_update)
+                self.state.last_update = now
+                self.state.step(dt)
+                await self.refresh()
+        except (discord.NotFound, discord.HTTPException):
+            self.stop()
+        except asyncio.CancelledError:
+            raise
 
     async def adjust(self, interaction, control):
         state = self.state
@@ -1727,8 +1787,8 @@ class LandingGameView(discord.ui.View):
             state.bank = 0
         elif control == "bank_right":
             state.bank = min(2, state.bank + 1)
-        advance_landing(state)
-        await interaction.response.edit_message(embed=landing_embed(state), view=LandingGameView(state))
+        state.message = "controls updated"
+        await self.refresh(interaction)
 
     @discord.ui.button(label="THR -", style=discord.ButtonStyle.secondary, row=0)
     async def throttle_down(self, interaction, button):
@@ -1770,7 +1830,8 @@ class LandingGameView(discord.ui.View):
     async def end_flight(self, interaction, button):
         self.state.finished = True
         self.state.result = "aborted"
-        await interaction.response.edit_message(content="flight ended.", embed=landing_embed(self.state), view=None)
+        self.state.message = "flight ended"
+        await self.refresh(interaction)
         self.stop()
 
 
@@ -2288,14 +2349,19 @@ def build_command_tree(bot, generate_ai_response):
         game = SudokuGame(interaction.user.id, interaction.user.display_name)
         await interaction.response.send_message(embed=game.embed(), view=SudokuGameView(game))
 
-    @game_group.command(name="landing", description="Fly an arcade approach and land with a recorded touchdown FPM")
+    @game_group.command(name="landing", description="Fly a real-time visual landing challenge")
     async def game_landing(interaction: discord.Interaction):
         state = LandingGameState(interaction.user.id, interaction.user.display_name)
+        view = LandingGameView(state)
+        embed, file = landing_embed(state)
         await interaction.response.send_message(
-            content="bring it down safely. every button tap advances the flight by 5 seconds.",
-            embed=landing_embed(state),
-            view=LandingGameView(state),
+            content="the approach is live. adjust your controls as the runway gets closer.",
+            embed=embed,
+            file=file,
+            view=view,
         )
+        state.message_obj = await interaction.original_response()
+        state.task = asyncio.create_task(view.run_clock())
 
     @game_group.command(name="riddle", description="Get a riddle and reveal its answer when ready")
     async def game_riddle(interaction: discord.Interaction):
