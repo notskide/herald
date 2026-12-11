@@ -14,8 +14,8 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 - chat naturally and keep conversation history.
 - let each user clear their own personal saved memory with `/reset`.
 - create automations from plain english requests.
-- react to new members, members leaving, and messages containing a phrase.
-- assign roles and send messages to channels through approved automations.
+- react to new members, members leaving, matching messages, repeated messages, and messages from a selected member.
+- dynamically combine supported Discord actions into plain-English automations, including role assignment, channel messages, DMs, and deleting selected members' messages during a timed rule.
 - guide server owners through welcome and verification setup.
 - manage delegated permissions for commands, automations, and full herald management.
 - launch trivia, riddles, would-you-rather, and interactive chess against Herald with /game.
@@ -65,6 +65,7 @@ give the bot only the permissions it needs:
 - embed links
 - use application commands
 - manage roles, only if you want automatic role assignment
+- manage messages, only if you want message-deletion automations
 
 if you're using role assignment, move herald's highest role above the roles it needs to assign. discord checks the role hierarchy when an automation runs.
 
@@ -114,9 +115,9 @@ use these commands to manage automations:
 - `/automations delete`
 - `/audit`
 
-natural-language automations support member joins, member leaves, messages containing a phrase, and repeated identical messages with configurable count and time window. actions can assign a role, post in a channel, or DM the server owner, triggering member, or a selected user.
+natural-language automations are planned from the request and server inventory, then checked against Herald's supported action capabilities. They support member joins, member leaves, messages containing a phrase, repeated identical messages, and messages from one selected member for a limited duration. Actions can assign a role, post in a channel, DM the server owner, triggering member, or a selected user, and delete a matching message. For example, an authorized member can ask Herald to delete every message from a mentioned member for the next 10 minutes. Herald previews the plan and requires confirmation before enabling it.
 
-herald doesn't run generated code, mass ban or kick members, delete channels, or perform destructive moderation actions. Role permission editing is restricted to the server owner and configured Herald superusers; Discord still enforces Herald's Manage Roles permission and role hierarchy.
+This is a flexible action planner, not unrestricted code execution: new Discord capabilities still need to be added to the validated action registry. Herald never invents permissions or bypasses Discord's role hierarchy and channel permissions. Role permission editing is restricted to the server owner and configured Herald superusers; Discord still enforces Herald's Manage Roles permission and role hierarchy.
 
 ## templates and schedules
 
