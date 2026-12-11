@@ -1671,9 +1671,10 @@ class SudokuEntryModal(discord.ui.Modal, title="enter a sudoku number"):
     col = discord.ui.TextInput(label="column (1–9)", placeholder="e.g. 7", min_length=1, max_length=1)
     digit = discord.ui.TextInput(label="number (1–9)", placeholder="e.g. 6", min_length=1, max_length=1)
 
-    def __init__(self, game):
+    def __init__(self, game, message):
         super().__init__()
         self.game = game
+        self.message = message
 
     async def on_submit(self, interaction):
         try:
@@ -1703,7 +1704,8 @@ class SudokuEntryModal(discord.ui.Modal, title="enter a sudoku number"):
                     await interaction.response.send_message("that number already appears in this 3×3 box.", ephemeral=True)
                     return
         self.game.board[row][col] = digit
-        await interaction.response.edit_message(embed=self.game.embed(), view=SudokuGameView(self.game))
+        await self.message.edit(embed=self.game.embed(), view=SudokuGameView(self.game))
+        await interaction.response.send_message("number added to your puzzle.", ephemeral=True)
 
 
 class SudokuGame:
@@ -1734,7 +1736,7 @@ class SudokuGameView(discord.ui.View):
 
     @discord.ui.button(label="enter number", style=discord.ButtonStyle.primary)
     async def enter_number(self, interaction, button):
-        await interaction.response.send_modal(SudokuEntryModal(self.game))
+        await interaction.response.send_modal(SudokuEntryModal(self.game, interaction.message))
 
     @discord.ui.button(label="check progress", style=discord.ButtonStyle.success)
     async def check_progress(self, interaction, button):
