@@ -164,8 +164,8 @@ def validate_plan(guild, incoming):
     if not isinstance(incoming, dict):
         raise ValueError("the automation planner did not return a valid object")
     trigger = str(incoming.get("trigger", "")).strip().lower()
-    if trigger not in ("member_join", "member_leave", "message_contains", "message_repeat"):
-        raise ValueError("supported triggers are member joins, member leaves, matching messages, and repeated messages")
+    if trigger not in ("member_join", "member_leave", "message_contains", "message_repeat", "message_sent"):
+        raise ValueError("supported triggers are member joins, member leaves, matching messages, repeated messages, and messages from a selected member")
     condition = str(incoming.get("condition", "")).strip()[:120]
     if trigger == "message_contains" and not condition:
         raise ValueError("a message trigger needs a keyword or phrase")
@@ -173,6 +173,20 @@ def validate_plan(guild, incoming):
     window_seconds = max(2, min(300, int(incoming.get("window_seconds", 10))))
     if trigger == "message_repeat" and condition:
         raise ValueError("repeated-message triggers detect identical messages; leave condition empty")
+    target_user_id = None
+    duration_seconds = None
+    if trigger == "message_sent":
+        try:
+            target_user_id = int(incoming.get("target_user_id", 0))
+        except (TypeError, ValueError):
+            target_user_id = 0
+        target = guild.get_member(target_user_id) if target_user_id else None
+        if target is None or target.bot or target.id == guild.owner_id:
+            raise ValueError("mention a normal server member so Herald can identify the exact person.")
+        try:
+            duration_seconds = max(60, min(86400, int(incoming.get("duration_seconds", 600))))
+        except (TypeError, ValueError):
+            duration_seconds = 600
     actions = incoming.get("actions")
     if not isinstance(actions, list) or not 1 <= len(actions) <= 4:
         raise ValueError("an automation needs between 1 and 4 actions")
@@ -203,6 +217,13 @@ def validate_plan(guild, incoming):
                 "message": message,
                 "mention_member": bool(action.get("mention_member", False)),
             })
+        elif action_type == "delete_message":
+            if trigger != "message_sent":
+                raise ValueError("message deletion requires a selected-member message trigger")
+            me = guild.me
+            if me is None or not me.guild_permissions.manage_messages:
+                raise ValueError("Herald needs the Manage Messages permission to delete messages.")
+            clean_actions.append({"type": "delete_message"})
         elif action_type == "send_dm":
             recipient = str(action.get("recipient", "server_owner")).strip()
             if recipient.casefold() not in ("server_owner", "owner", "member") and not recipient.isdigit():
@@ -218,6 +239,9 @@ def validate_plan(guild, incoming):
     if trigger == "message_repeat":
         result["repeat_count"] = repeat_count
         result["window_seconds"] = window_seconds
+    if trigger == "message_sent":
+        result["target_user_id"] = target_user_id
+        result["duration_seconds"] = duration_seconds
     return result
 
 
@@ -227,11 +251,13 @@ async def plan_from_request(guild, request_text, generate_ai_response):
     system = (
         "You translate a server owner's request into one safe Discord automation plan. "
         "Return exactly one JSON object, with no markdown. Allowed keys: name, trigger, condition, actions. "
-        "Allowed triggers: member_join, member_leave, message_contains, message_repeat. "
+        "Allowed triggers: member_join, member_leave, message_contains, message_repeat, message_sent. "
         "For message_repeat, set repeat_count (2-30) and window_seconds (2-300); it detects identical messages from the same member. "
+        "For message_sent, set target_user_id to the ID of one listed member and duration_seconds to the requested duration in seconds (60-86400). It runs for that duration and matches only that member's messages. "
         "Allowed actions: {type:add_role, role:<role name or id>, apply_to_existing:<boolean>}, "
         "{type:send_message, channel:<text channel name or id>, message:<text>, mention_member:<boolean>}, "
-        "and {type:send_dm, recipient:server_owner|member|<user ID>, message:<text>}. Use send_dm with recipient server_owner to privately alert the owner. "
+        "and {type:send_dm, recipient:server_owner|member|<user ID>, message:<text>}, or {type:delete_message}. "
+        "Use delete_message to remove each matching message. Use send_dm with recipient server_owner to privately alert the owner. "
         "Message placeholders: {member}, {message}, {channel}, {guild}. "
         "For a request that says to give a role to new members AND also to existing members who lack it, "
         "use one add_role action with apply_to_existing=true. This means Herald must backfill the role "
@@ -239,7 +265,7 @@ async def plan_from_request(guild, request_text, generate_ai_response):
         "Do not ignore the existing-member part of the request."
         "Use only the roles and channels listed in the server inventory. Never invent IDs. "
         "Use {member} as the placeholder for the member mention. When naming a channel inside message text, use its exact <#ID> mention from the inventory. Do not include @everyone or @here. "
-        "Do not create destructive, moderation, permission, or code-execution actions. "
+        "Never invent capabilities outside the allowed action list. Do not create permission changes or code-execution actions. "
         "If the request cannot be represented by the allowed schema, return {\"error\":\"unsupported request\"}. "
         "A welcome/verification request should usually add the requested role and send a short welcome message "
         "to the requested channel, with verification instructions included in the message."
@@ -247,6 +273,7 @@ async def plan_from_request(guild, request_text, generate_ai_response):
     user = (
         f"Server roles: {json.dumps(roles, ensure_ascii=False)}\n"
         f"Server text channels: {json.dumps(channels, ensure_ascii=False)}\n"
+        f"Server members: {json.dumps([{'name': member.display_name, 'username': member.name, 'id': member.id} for member in guild.members if not member.bot][:500], ensure_ascii=False)}\n"
         f"Owner request: {request_text[:2500]}"
     )
     response, failed = await generate_ai_response([
@@ -291,6 +318,7 @@ def save_automation(guild_id, plan, creator_id):
         "condition": plan.get("condition", ""),
         "actions": plan["actions"],
         "enabled": True,
+        "expires_at": int(time.time()) + int(plan["duration_seconds"]) if plan.get("trigger") == "message_sent" else None,
         "created_by": int(creator_id),
         "created_at": int(time.time()),
     }
@@ -307,6 +335,7 @@ def update_automation(guild, automation_id, plan, actor_id):
     item["trigger"] = plan["trigger"]
     item["condition"] = plan.get("condition", "")
     item["actions"] = plan["actions"]
+    item["expires_at"] = int(time.time()) + int(plan["duration_seconds"]) if plan.get("trigger") == "message_sent" else None
     audit_event(guild.id, actor_id, "automation_edited", f"updated {item['name']} ({item['id']})")
     return item
 
@@ -317,6 +346,7 @@ def plan_embed(plan):
         "member_leave": "when a member leaves",
         "message_contains": f"when a message contains “{plan.get('condition', '')}”",
         "message_repeat": f"when a member repeats the same message {plan.get('repeat_count', 5)} times within {plan.get('window_seconds', 10)} seconds",
+        "message_sent": f"when <@{plan.get('target_user_id')}> sends a message, for {max(1, int(plan.get('duration_seconds', 600)) // 60)} minute(s)",
     }
     embed = discord.Embed(
         title="automation preview",
@@ -330,6 +360,8 @@ def plan_embed(plan):
                 description += " and existing members who don't have it yet"
         elif action["type"] == "send_message":
             description = f"Send in <#{action['channel_id']}>:\n{action['message'][:700]}"
+        elif action["type"] == "delete_message":
+            description = "Delete each message sent by the selected member during the active period."
         else:
             recipient = "server owner" if action["recipient"] == "server_owner" else "triggering member" if action["recipient"] == "member" else f"user {action['recipient']}"
             description = f"DM {recipient}:\n{action['message'][:700]}"
@@ -776,7 +808,8 @@ async def handle_owner_automation_message(message, bot, generate_ai_response):
         return True
     looks_like_automation = bool(re.search(
         r"\b(automate|automation|make it so|set it up|when .*joins|if .*joins|new member|welcome message|"
-        r"when .*leaves|goodbye message)\b",
+        r"when .*leaves|goodbye message|cooldown|timeout|mute|delete|remove|restrict|block|lock|unlock|"
+        r"assign|give .*role|send .*message|if .*message|when .*message)\b",
         content,
         re.IGNORECASE,
     ))
@@ -832,6 +865,13 @@ async def execute_actions(guild, member, automation, test=False, message=None):
                 await member.add_roles(role, reason=f"Herald automation {automation.get('id')}")
             except (discord.Forbidden, discord.HTTPException) as exc:
                 print(f"[Herald automation] Role assignment failed in guild {guild.id}: {type(exc).__name__}: {exc}")
+        elif action["type"] == "delete_message":
+            if test or message is None:
+                continue
+            try:
+                await message.delete(reason=f"Herald automation {automation.get('id')}")
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                print(f"[Herald automation] Message deletion failed in guild {guild.id}: {type(exc).__name__}: {exc}")
         elif action["type"] == "send_message":
             channel = guild.get_channel(int(action["channel_id"]))
             if not isinstance(channel, (discord.TextChannel, discord.Thread)):
@@ -910,6 +950,15 @@ async def message_tracking(message):
         if not automation.get("enabled"):
             continue
         trigger = automation.get("trigger")
+        if trigger == "message_sent":
+            expires_at = automation.get("expires_at")
+            if expires_at and int(time.time()) >= int(expires_at):
+                automation["enabled"] = False
+                audit_event(message.guild.id, automation.get("created_by"), "automation_expired", f"{automation.get('name', 'automation')} ({automation.get('id')})")
+                continue
+            if int(automation.get("target_user_id", 0)) == message.author.id:
+                await execute_actions(message.guild, message.author, automation, message=message)
+            continue
         matched = False
         if trigger == "message_contains":
             matched = bool(automation.get("condition")) and automation["condition"].casefold() in (message.content or "").casefold()
