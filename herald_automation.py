@@ -868,7 +868,7 @@ async def message_tracking(message):
         if trigger == "message_contains":
             matched = bool(automation.get("condition")) and automation["condition"].casefold() in (message.content or "").casefold()
         elif trigger == "message_repeat":
-            content = re.sub(r"\\s+", " ", (message.content or "").strip()).casefold()
+            content = re.sub(r"\s+", " ", (message.content or "").strip()).casefold()
             if content:
                 key = (message.guild.id, message.author.id, automation.get("id"), content)
                 now = time.monotonic()
