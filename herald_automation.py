@@ -1604,13 +1604,51 @@ def make_sudoku_solution():
     return [[digits[(row * 3 + row // 3 + col) % 9] for col in cols] for row in rows]
 
 
+def sudoku_solution_count(board, limit=2):
+    empty = None
+    best_options = None
+    for row in range(9):
+        for col in range(9):
+            if board[row][col] != 0:
+                continue
+            used = set(board[row])
+            used.update(board[index][col] for index in range(9))
+            box_row, box_col = row // 3 * 3, col // 3 * 3
+            used.update(board[box_row + dr][box_col + dc] for dr in range(3) for dc in range(3))
+            options = [digit for digit in range(1, 10) if digit not in used]
+            if best_options is None or len(options) < len(best_options):
+                empty = (row, col)
+                best_options = options
+            if not options:
+                return 0
+    if empty is None:
+        return 1
+    row, col = empty
+    total = 0
+    for digit in best_options:
+        board[row][col] = digit
+        total += sudoku_solution_count(board, limit - total)
+        board[row][col] = 0
+        if total >= limit:
+            return total
+    return total
+
+
 def sudoku_puzzle():
     solution = make_sudoku_solution()
     puzzle = [row[:] for row in solution]
     positions = [(row, col) for row in range(9) for col in range(9)]
     random.shuffle(positions)
-    for row, col in positions[:48]:
+    removed = 0
+    for row, col in positions:
+        if removed >= 45:
+            break
+        value = puzzle[row][col]
         puzzle[row][col] = 0
+        if sudoku_solution_count([line[:] for line in puzzle]) == 1:
+            removed += 1
+        else:
+            puzzle[row][col] = value
     return puzzle, solution
 
 
@@ -1650,9 +1688,20 @@ class SudokuEntryModal(discord.ui.Modal, title="enter a sudoku number"):
         if self.game.puzzle[row][col] != 0:
             await interaction.response.send_message("that square is part of the original puzzle and can't be changed.", ephemeral=True)
             return
-        if digit != self.game.solution[row][col]:
-            await interaction.response.send_message("not quite — try another number. the board hasn't changed.", ephemeral=True)
-            return
+        for index in range(9):
+            if index != col and self.game.board[row][index] == digit:
+                await interaction.response.send_message("that number already appears in this row.", ephemeral=True)
+                return
+            if index != row and self.game.board[index][col] == digit:
+                await interaction.response.send_message("that number already appears in this column.", ephemeral=True)
+                return
+        box_row, box_col = row // 3 * 3, col // 3 * 3
+        for dr in range(3):
+            for dc in range(3):
+                other_row, other_col = box_row + dr, box_col + dc
+                if (other_row, other_col) != (row, col) and self.game.board[other_row][other_col] == digit:
+                    await interaction.response.send_message("that number already appears in this 3×3 box.", ephemeral=True)
+                    return
         self.game.board[row][col] = digit
         await interaction.response.edit_message(embed=self.game.embed(), view=SudokuGameView(self.game))
 
@@ -1694,7 +1743,8 @@ class SudokuGameView(discord.ui.View):
             self.stop()
         else:
             filled = sum(value != 0 for row in self.game.board for value in row)
-            await interaction.response.send_message(f"not finished yet — {filled}/81 cells filled.", ephemeral=True)
+            errors = sum(self.game.board[row][col] != 0 and self.game.board[row][col] != self.game.solution[row][col] for row in range(9) for col in range(9))
+            await interaction.response.send_message(f"{filled}/81 cells filled · {errors} incorrect number(s). you can edit any square you filled in.", ephemeral=True)
 
     @discord.ui.button(label="give up", style=discord.ButtonStyle.danger)
     async def give_up(self, interaction, button):
