@@ -1055,7 +1055,7 @@ def chess_board_text(board):
     return "\n".join(rows)
 
 
-def chess_embed(board, player_name, ai_note=""):
+def chess_embed(board, player_name, ai_note="", mode="notation"):
     embed = discord.Embed(
         title="♟ herald chess",
         description=f"```\n{chess_board_text(board)}\n```",
@@ -1074,6 +1074,7 @@ def chess_embed(board, player_name, ai_note=""):
     else:
         result = "your move." if board.turn == chess.WHITE else "Herald is thinking..."
     embed.add_field(name="position", value=result, inline=False)
+    embed.add_field(name="controls", value="select a piece, then its destination" if mode == "piece" else "choose a move in chess notation (e4, Nf3, etc.)", inline=False)
     if board.move_stack:
         embed.add_field(name="last move", value=board.peek().uci(), inline=True)
     if ai_note:
@@ -1097,7 +1098,7 @@ class ChessMoveSelect(discord.ui.Select):
             for index, move in enumerate(page_moves)
         ]
         super().__init__(
-            placeholder="choose your chess move",
+            placeholder="choose a move (e4, Nf3, etc.)",
             min_values=1,
             max_values=1,
             options=options,
@@ -1108,8 +1109,116 @@ class ChessMoveSelect(discord.ui.Select):
         await self.game.play_user_move(interaction, self.values[0])
 
 
+class ChessPieceSelect(discord.ui.Select):
+    def __init__(self, game):
+        self.game = game
+        pieces = {}
+        for move in game.board.legal_moves:
+            piece = game.board.piece_at(move.from_square)
+            pieces[move.from_square] = piece
+        options = [
+            discord.SelectOption(
+                label=f"{CHESS_PIECES[piece.symbol()]} {chess.square_name(square)} · {piece_name(piece)}",
+                value=str(square),
+                description=f"{sum(1 for move in game.board.legal_moves if move.from_square == square)} legal destination(s)",
+            )
+            for square, piece in sorted(pieces.items())
+        ]
+        super().__init__(
+            placeholder="1. choose the piece you want to move",
+            min_values=1,
+            max_values=1,
+            options=options[:25],
+            disabled=not options,
+            row=0,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        self.game.selected_from = int(self.values[0])
+        self.game.destination_page = 0
+        await interaction.response.edit_message(
+            embed=chess_embed(self.game.board, self.game.player_name, self.game.ai_note, "piece"),
+            view=ChessGameView(
+                self.game.board, self.game.player_id, self.game.player_name,
+                self.game.generate_ai_response, mode="piece",
+                selected_from=self.game.selected_from,
+            ),
+        )
+
+
+def piece_name(piece):
+    return {
+        chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
+        chess.ROOK: "rook", chess.QUEEN: "queen", chess.KING: "king",
+    }[piece.piece_type]
+
+
+class ChessDestinationSelect(discord.ui.Select):
+    def __init__(self, game):
+        self.game = game
+        moves = [
+            move for move in game.board.legal_moves
+            if move.from_square == game.selected_from
+        ]
+        start = game.destination_page * 25
+        page_moves = moves[start:start + 25]
+        options = [
+            discord.SelectOption(
+                label=f"{chess.square_name(move.to_square)}" + (f" · promote to {chess.piece_name(move.promotion)}" if move.promotion else ""),
+                value=move.uci(),
+                description=f"move {start + index + 1} of {len(moves)}",
+            )
+            for index, move in enumerate(page_moves)
+        ]
+        super().__init__(
+            placeholder="2. choose where to move it",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=not options,
+            row=1,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        await self.game.play_user_move(interaction, self.values[0])
+
+
+class ChessModeView(discord.ui.View):
+    def __init__(self, player_id, player_name, generate_ai_response):
+        super().__init__(timeout=180)
+        self.player_id = player_id
+        self.player_name = player_name
+        self.generate_ai_response = generate_ai_response
+
+    async def interaction_check(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("this is someone else's chess game.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Select piece → select square", style=discord.ButtonStyle.success)
+    async def piece_mode(self, interaction, button):
+        board = chess.Board()
+        view = ChessGameView(board, self.player_id, self.player_name, self.generate_ai_response, mode="piece")
+        await interaction.response.edit_message(
+            content="move mode: choose a piece, then choose its destination.",
+            embed=chess_embed(board, self.player_name, "", "piece"),
+            view=view,
+        )
+
+    @discord.ui.button(label="Chess notation (e4, Nf3)", style=discord.ButtonStyle.primary)
+    async def notation_mode(self, interaction, button):
+        board = chess.Board()
+        view = ChessGameView(board, self.player_id, self.player_name, self.generate_ai_response, mode="notation")
+        await interaction.response.edit_message(
+            content="move mode: choose a move written in chess notation.",
+            embed=chess_embed(board, self.player_name, "", "notation"),
+            view=view,
+        )
+
+
 class ChessGameView(discord.ui.View):
-    def __init__(self, board, player_id, player_name, generate_ai_response, page=0, ai_note=""):
+    def __init__(self, board, player_id, player_name, generate_ai_response, page=0, ai_note="", mode="notation", selected_from=None):
         super().__init__(timeout=600)
         self.board = board
         self.player_id = player_id
@@ -1117,10 +1226,24 @@ class ChessGameView(discord.ui.View):
         self.generate_ai_response = generate_ai_response
         self.page = page
         self.ai_note = ai_note
-        self.page_count = max(1, (board.legal_moves.count() + 24) // 25)
-        self.previous_page.disabled = self.page <= 0
-        self.next_page.disabled = self.page >= self.page_count - 1
-        self.add_item(ChessMoveSelect(self))
+        self.mode = mode
+        self.selected_from = selected_from
+        self.destination_page = 0
+        legal_count = board.legal_moves.count()
+        self.page_count = max(1, (legal_count + 24) // 25)
+        if mode == "piece":
+            self.add_item(ChessPieceSelect(self) if selected_from is None else ChessDestinationSelect(self))
+            if selected_from is not None:
+                self.add_item(ChessPieceSelect(self))
+        else:
+            self.add_item(ChessMoveSelect(self))
+        self.previous_page.disabled = page <= 0
+        self.next_page.disabled = page >= self.page_count - 1
+        if mode == "piece" and selected_from is not None:
+            destinations = sum(1 for move in board.legal_moves if move.from_square == selected_from)
+            self.destination_page_count = max(1, (destinations + 24) // 25)
+            self.previous_page.disabled = self.destination_page <= 0
+            self.next_page.disabled = self.destination_page >= self.destination_page_count - 1
 
     async def interaction_check(self, interaction: discord.Interaction):
         if interaction.user.id != self.player_id:
@@ -1133,21 +1256,18 @@ class ChessGameView(discord.ui.View):
             for child in self.children:
                 child.disabled = True
             await interaction.edit_original_response(
-                embed=chess_embed(self.board, self.player_name, self.ai_note),
+                embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
                 view=self,
             )
             self.stop()
             return
         new_view = ChessGameView(
-            self.board,
-            self.player_id,
-            self.player_name,
-            self.generate_ai_response,
+            self.board, self.player_id, self.player_name, self.generate_ai_response,
             min(self.page, max(0, (self.board.legal_moves.count() - 1) // 25)),
-            self.ai_note,
+            self.ai_note, self.mode,
         )
         await interaction.edit_original_response(
-            embed=chess_embed(self.board, self.player_name, self.ai_note),
+            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
             view=new_view,
         )
 
@@ -1192,29 +1312,67 @@ class ChessGameView(discord.ui.View):
                 self.ai_note = "my move generator hiccupped, so I picked a legal move instead."
         await self.refresh(interaction)
 
-    @discord.ui.button(label="previous", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="previous", style=discord.ButtonStyle.secondary, row=2)
     async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.page = max(0, self.page - 1)
+        if self.mode == "piece" and self.selected_from is not None:
+            self.destination_page = max(0, self.destination_page - 1)
+            new_view = ChessGameView(
+                self.board, self.player_id, self.player_name, self.generate_ai_response,
+                self.page, self.ai_note, self.mode, self.selected_from,
+            )
+            new_view.destination_page = self.destination_page
+        else:
+            self.page = max(0, self.page - 1)
+            new_view = ChessGameView(
+                self.board, self.player_id, self.player_name, self.generate_ai_response,
+                self.page, self.ai_note, self.mode,
+            )
         await interaction.response.edit_message(
-            embed=chess_embed(self.board, self.player_name, self.ai_note),
-            view=ChessGameView(self.board, self.player_id, self.player_name, self.generate_ai_response, self.page, self.ai_note),
+            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            view=new_view,
         )
 
-    @discord.ui.button(label="next", style=discord.ButtonStyle.secondary, row=1)
+    @discord.ui.button(label="next", style=discord.ButtonStyle.secondary, row=2)
     async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.page = min(self.page_count - 1, self.page + 1)
+        if self.mode == "piece" and self.selected_from is not None:
+            self.destination_page = min(self.destination_page_count - 1, self.destination_page + 1)
+            new_view = ChessGameView(
+                self.board, self.player_id, self.player_name, self.generate_ai_response,
+                self.page, self.ai_note, self.mode, self.selected_from,
+            )
+            new_view.destination_page = self.destination_page
+        else:
+            self.page = min(self.page_count - 1, self.page + 1)
+            new_view = ChessGameView(
+                self.board, self.player_id, self.player_name, self.generate_ai_response,
+                self.page, self.ai_note, self.mode,
+            )
         await interaction.response.edit_message(
-            embed=chess_embed(self.board, self.player_name, self.ai_note),
-            view=ChessGameView(self.board, self.player_id, self.player_name, self.generate_ai_response, self.page, self.ai_note),
+            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            view=new_view,
         )
 
-    @discord.ui.button(label="resign", style=discord.ButtonStyle.danger, row=1)
+    @discord.ui.button(label="change piece", style=discord.ButtonStyle.secondary, row=3)
+    async def change_piece(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.mode != "piece" or self.selected_from is None:
+            await interaction.response.send_message("you're already choosing a piece.", ephemeral=True)
+            return
+        new_view = ChessGameView(
+            self.board, self.player_id, self.player_name, self.generate_ai_response,
+            mode="piece",
+        )
+        await interaction.response.edit_message(
+            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            view=new_view,
+        )
+
+    @discord.ui.button(label="resign", style=discord.ButtonStyle.danger, row=3)
     async def resign(self, interaction: discord.Interaction, button: discord.ui.Button):
         for child in self.children:
             child.disabled = True
         await interaction.response.edit_message(
             content=f"{self.player_name} resigned. Herald wins this one.",
-            embed=chess_embed(self.board, self.player_name, "game ended by resignation."),
+            embed=chess_embed(self.board, self.player_name, "game ended by resignation.", self.mode),
             view=self,
         )
         self.stop()
@@ -1539,9 +1697,10 @@ def build_command_tree(bot, generate_ai_response):
     @game_group.command(name="chess", description="Play a game of chess against Herald")
     async def game_chess(interaction: discord.Interaction):
         board = chess.Board()
-        view = ChessGameView(board, interaction.user.id, interaction.user.display_name, generate_ai_response)
+        view = ChessModeView(interaction.user.id, interaction.user.display_name, generate_ai_response)
         await interaction.response.send_message(
-            embed=chess_embed(board, interaction.user.display_name),
+            content="choose how you want to play:",
+            embed=discord.Embed(title="♟ herald chess", description="**Select piece → select square**\nChoose the piece first, then its destination. No chess notation needed.\n\n**Chess notation**\nChoose moves like e4, Nf3, or Bxc4 from a list.", color=discord.Color.blurple()),
             view=view,
         )
 
