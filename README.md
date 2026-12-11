@@ -93,7 +93,11 @@ use:
 - `/permissions revoke`
 - `/permissions list`
 
-server administrators can use server management features too, but delegated permissions are controlled by the server owner.
+Discord Administrator permissions do not automatically grant automation access. Only the server owner, configured Herald superusers, and members explicitly granted automation access can create, edit, test, pause, resume, or delete automations.
+
+## slash commands
+
+Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, and `/role-permissions set`.
 
 ## automation controls
 
@@ -107,7 +111,7 @@ use these commands to manage automations:
 - `/automations delete`
 - `/audit`
 
-right now, natural language automations support member joins, member leaves, and messages containing a specific phrase. actions can assign an existing role to a joining member or send a message to an existing text channel.
+natural-language automations support member joins, member leaves, messages containing a phrase, and repeated identical messages with configurable count and time window. actions can assign a role, post in a channel, or DM the server owner, triggering member, or a selected user.
 
 herald doesn't run generated code, mass ban or kick members, delete channels, or perform destructive moderation actions. Role permission editing is restricted to the server owner and configured Herald superusers; Discord still enforces Herald's Manage Roles permission and role hierarchy.
 
