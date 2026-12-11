@@ -263,6 +263,7 @@ GLOBAL_MEMORY_HEADER_RE = re.compile(r"^\[GLOBAL MEMORY\]\s+category=(.*?)\s+par
 MEMORY_MESSAGE_LIMIT = 2000
 MEMORY_HISTORY_SCAN_LIMIT = 5000
 memory_write_locks = {}
+memory_user_locks = {}
 memory_cache = {"users": {}, "global": {}}
 memory_cache_ready = False
 memory_cache_refresh_lock = asyncio.Lock()
@@ -535,29 +536,86 @@ async def load_memory(user_id, query_text=""):
 
 
 async def store_conversation_memory(user_id, display_name, user_message, herald_reply, prior_context="", timestamp=None):
-    try:
-        if not should_store_interaction(user_message, herald_reply):
-            print("[Herald memory] This exchange was explicitly excluded from memory.")
-            return
+    lock = memory_user_locks.setdefault(str(user_id), asyncio.Lock())
+    async with lock:
+        try:
+            if not should_store_interaction(user_message, herald_reply):
+                print("[Herald memory] This exchange was explicitly excluded from memory.")
+                return
+            channel = await get_memory_channel()
+            if channel is None:
+                print("[Herald memory] Memory channel unavailable; exchange was not saved.")
+                return
+            user_text = redact_memory_secrets(user_message)
+            reply_text = redact_memory_secrets(herald_reply)
+            stamp = f"{timestamp} | " if timestamp else ""
+            personal_entry = f"{stamp}User ({display_name[:100]}):\n{user_text}\nHerald:\n{reply_text}"
+            classification = await classify_memory_interaction(display_name, user_text, reply_text, prior_context)
+            category = classification["category"]
+            await append_memory_record(channel, user_id, category, personal_entry, is_global=False)
+            add_memory_to_cache(user_id, category, personal_entry, is_global=False)
+            if classification["shareable"]:
+                shared_entry = f"{stamp}User:\n{user_text}\nHerald:\n{reply_text}"
+                await append_memory_record(channel, None, category, shared_entry, is_global=True)
+                add_memory_to_cache(None, category, shared_entry, is_global=True)
+            print(f"[Herald memory] Saved full exchange under {category}; global shareable={classification['shareable']}.")
+        except Exception as exc:
+            print(f"[Herald memory] Conversation archive failed: {type(exc).__name__}: {exc}")
+
+
+async def reset_user_memory(user_id):
+    lock = memory_user_locks.setdefault(str(user_id), asyncio.Lock())
+    async with lock:
         channel = await get_memory_channel()
         if channel is None:
-            print("[Herald memory] Memory channel unavailable; exchange was not saved.")
+            raise RuntimeError("the memory channel is unavailable")
+        deleted = 0
+        async for stored in channel.history(limit=None, oldest_first=False):
+            if bot.user is None or stored.author.id != bot.user.id:
+                continue
+            first_line = (stored.content or "").split("\n", 1)[0]
+            match = PERSONAL_MEMORY_HEADER_RE.match(first_line)
+            if match and match.group(1) == str(user_id):
+                await stored.delete()
+                deleted += 1
+        memory_cache["users"].pop(str(user_id), None)
+        print(f"[Herald memory] Reset personal memory for user ID {user_id}; deleted {deleted} records.")
+        return deleted
+
+
+class ResetMemoryView(discord.ui.View):
+    def __init__(self, user_id):
+        super().__init__(timeout=60)
+        self.user_id = user_id
+
+    @discord.ui.button(label="reset my memory", style=discord.ButtonStyle.danger)
+    async def confirm_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("this confirmation belongs to someone else.", ephemeral=True)
             return
-        user_text = redact_memory_secrets(user_message)
-        reply_text = redact_memory_secrets(herald_reply)
-        stamp = f"{timestamp} | " if timestamp else ""
-        personal_entry = f"{stamp}User ({display_name[:100]}):\n{user_text}\nHerald:\n{reply_text}"
-        classification = await classify_memory_interaction(display_name, user_text, reply_text, prior_context)
-        category = classification["category"]
-        await append_memory_record(channel, user_id, category, personal_entry, is_global=False)
-        add_memory_to_cache(user_id, category, personal_entry, is_global=False)
-        if classification["shareable"]:
-            shared_entry = f"{stamp}User:\n{user_text}\nHerald:\n{reply_text}"
-            await append_memory_record(channel, None, category, shared_entry, is_global=True)
-            add_memory_to_cache(None, category, shared_entry, is_global=True)
-        print(f"[Herald memory] Saved full exchange under {category}; global shareable={classification['shareable']}.")
-    except Exception as exc:
-        print(f"[Herald memory] Conversation archive failed: {type(exc).__name__}: {exc}")
+        await interaction.response.defer(ephemeral=True)
+        try:
+            deleted = await reset_user_memory(self.user_id)
+            for child in self.children:
+                child.disabled = True
+            await interaction.edit_original_response(
+                content=f"done. i cleared your personal memory ({deleted} stored record(s)). shared server knowledge wasn't changed.",
+                view=self,
+            )
+        except Exception as exc:
+            await interaction.followup.send(
+                f"i couldn't reset your memory: {type(exc).__name__}: {str(exc)[:300]}",
+                ephemeral=True,
+            )
+
+    @discord.ui.button(label="cancel", style=discord.ButtonStyle.secondary)
+    async def cancel_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message("this confirmation belongs to someone else.", ephemeral=True)
+            return
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(content="cancelled. your memory is unchanged.", view=self)
 
 class SettingsView(discord.ui.View):
     def __init__(self, guild_id: str):
@@ -1359,6 +1417,15 @@ async def on_app_command_error(interaction: discord.Interaction, error: app_comm
             await interaction.response.send_message(response_text, ephemeral=True)
     except Exception as send_error:
         print(f"[Herald] Could not send command error to invoking user: {send_error}")
+
+
+@bot.tree.command(name="reset", description="clear your personal memory with Herald.")
+async def reset(interaction: discord.Interaction):
+    await interaction.response.send_message(
+        "this clears the personal memories Herald has saved about you. it won't delete shared server knowledge or chat messages. are you sure?",
+        view=ResetMemoryView(interaction.user.id),
+        ephemeral=True,
+    )
 
 
 @bot.tree.command(name="ping", description="displays herald's connection latency.")
