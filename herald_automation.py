@@ -15,6 +15,8 @@ DATA_FILE = "herald_data.json"
 DATA = {"guilds": {}, "scheduled": []}
 SUPER_USERS = set()
 SPAM_WINDOWS = defaultdict(deque)
+MESSAGE_REPEAT_WINDOWS = defaultdict(deque)
+MESSAGE_REPEAT_COOLDOWNS = {}
 SPAM_COOLDOWNS = {}
 ALLOWED_MENTIONS = discord.AllowedMentions(users=True, roles=False, everyone=False)
 
@@ -152,11 +154,15 @@ def validate_plan(guild, incoming):
     if not isinstance(incoming, dict):
         raise ValueError("the automation planner did not return a valid object")
     trigger = str(incoming.get("trigger", "")).strip().lower()
-    if trigger not in ("member_join", "member_leave", "message_contains"):
-        raise ValueError("supported triggers are member joins, member leaves, and matching messages")
+    if trigger not in ("member_join", "member_leave", "message_contains", "message_repeat"):
+        raise ValueError("supported triggers are member joins, member leaves, matching messages, and repeated messages")
     condition = str(incoming.get("condition", "")).strip()[:120]
     if trigger == "message_contains" and not condition:
         raise ValueError("a message trigger needs a keyword or phrase")
+    repeat_count = max(2, min(30, int(incoming.get("repeat_count", 5))))
+    window_seconds = max(2, min(300, int(incoming.get("window_seconds", 10))))
+    if trigger == "message_repeat" and condition:
+        raise ValueError("repeated-message triggers detect identical messages; leave condition empty")
     actions = incoming.get("actions")
     if not isinstance(actions, list) or not 1 <= len(actions) <= 4:
         raise ValueError("an automation needs between 1 and 4 actions")
@@ -187,10 +193,22 @@ def validate_plan(guild, incoming):
                 "message": message,
                 "mention_member": bool(action.get("mention_member", False)),
             })
+        elif action_type == "send_dm":
+            recipient = str(action.get("recipient", "server_owner")).strip()
+            if recipient.casefold() not in ("server_owner", "owner", "member") and not recipient.isdigit():
+                raise ValueError("DM recipients must be the server owner, the triggering member, or a user ID")
+            message_text = str(action.get("message", "")).strip()
+            if not message_text or len(message_text) > 1700:
+                raise ValueError("DM actions must contain 1–1700 characters")
+            clean_actions.append({"type": "send_dm", "recipient": "server_owner" if recipient.casefold() in ("server_owner", "owner") else recipient, "message": message_text})
         else:
-            raise ValueError("supported actions are role assignment and sending a message")
+            raise ValueError("supported actions are role assignment, channel messages, and direct messages")
     name = re.sub(r"\s+", " ", str(incoming.get("name", "custom automation"))).strip()[:70]
-    return {"name": name or "custom automation", "trigger": trigger, "condition": condition, "actions": clean_actions}
+    result = {"name": name or "custom automation", "trigger": trigger, "condition": condition, "actions": clean_actions}
+    if trigger == "message_repeat":
+        result["repeat_count"] = repeat_count
+        result["window_seconds"] = window_seconds
+    return result
 
 
 async def plan_from_request(guild, request_text, generate_ai_response):
@@ -199,9 +217,12 @@ async def plan_from_request(guild, request_text, generate_ai_response):
     system = (
         "You translate a server owner's request into one safe Discord automation plan. "
         "Return exactly one JSON object, with no markdown. Allowed keys: name, trigger, condition, actions. "
-        "Allowed triggers: member_join, member_leave, message_contains. "
-        "Allowed actions: {type:add_role, role:<role name or id>, apply_to_existing:<boolean>} and "
-        "{type:send_message, channel:<text channel name or id>, message:<text>, mention_member:<boolean>}. "
+        "Allowed triggers: member_join, member_leave, message_contains, message_repeat. "
+        "For message_repeat, set repeat_count (2-30) and window_seconds (2-300); it detects identical messages from the same member. "
+        "Allowed actions: {type:add_role, role:<role name or id>, apply_to_existing:<boolean>}, "
+        "{type:send_message, channel:<text channel name or id>, message:<text>, mention_member:<boolean>}, "
+        "and {type:send_dm, recipient:server_owner|member|<user ID>, message:<text>}. Use send_dm with recipient server_owner to privately alert the owner. "
+        "Message placeholders: {member}, {message}, {channel}, {guild}. "
         "For a request that says to give a role to new members AND also to existing members who lack it, "
         "use one add_role action with apply_to_existing=true. This means Herald must backfill the role "
         "to current non-bot members who do not already have it, as well as assign it to future joins. "
@@ -285,6 +306,7 @@ def plan_embed(plan):
         "member_join": "when a member joins",
         "member_leave": "when a member leaves",
         "message_contains": f"when a message contains “{plan.get('condition', '')}”",
+        "message_repeat": f"when a member repeats the same message {plan.get('repeat_count', 5)} times within {plan.get('window_seconds', 10)} seconds",
     }
     embed = discord.Embed(
         title="automation preview",
@@ -296,8 +318,11 @@ def plan_embed(plan):
             description = f"Assign <@&{action['role_id']}> to new members"
             if action.get("apply_to_existing"):
                 description += " and existing members who don't have it yet"
-        else:
+        elif action["type"] == "send_message":
             description = f"Send in <#{action['channel_id']}>:\n{action['message'][:700]}"
+        else:
+            recipient = "server owner" if action["recipient"] == "server_owner" else "triggering member" if action["recipient"] == "member" else f"user {action['recipient']}"
+            description = f"DM {recipient}:\n{action['message'][:700]}"
         embed.add_field(name=f"Action {index}", value=description, inline=False)
     embed.set_footer(text="Nothing is saved until an authorized person confirms.")
     return embed
@@ -749,7 +774,7 @@ async def backfill_existing_members(guild, role_id, automation_id):
     print(f"[Herald automation] Backfill finished for guild {guild.id}, automation {automation_id}: {assigned} assigned, {skipped} already had role or were bots, {failed} failed.")
 
 
-async def execute_actions(guild, member, automation, test=False):
+async def execute_actions(guild, member, automation, test=False, message=None):
     for action in automation.get("actions", []):
         if action["type"] == "add_role":
             if test or member is None:
@@ -766,10 +791,10 @@ async def execute_actions(guild, member, automation, test=False):
             if not isinstance(channel, (discord.TextChannel, discord.Thread)):
                 continue
             content = str(action.get("message", ""))[:1800]
-            if member is not None:
-                content = content.replace("{member}", member.mention)
-            else:
-                content = content.replace("{member}", "a member")
+            content = content.replace("{member}", member.mention if member is not None else "a member")
+            content = content.replace("{message}", str(getattr(message, "content", ""))[:700] if message is not None else "")
+            content = content.replace("{channel}", f"#{getattr(getattr(message, 'channel', None), 'name', 'unknown')}" if message is not None else "unknown")
+            content = content.replace("{guild}", guild.name)
             if test:
                 content = f"[automation test] {content}"
             allowed = discord.AllowedMentions(users=[member] if action.get("mention_member") and member is not None and not test else [], roles=False, everyone=False)
@@ -777,6 +802,33 @@ async def execute_actions(guild, member, automation, test=False):
                 await channel.send(content, allowed_mentions=allowed)
             except (discord.Forbidden, discord.HTTPException) as exc:
                 print(f"[Herald automation] Message action failed in guild {guild.id}: {type(exc).__name__}: {exc}")
+        elif action["type"] == "send_dm":
+            recipient = action.get("recipient", "server_owner")
+            target = guild.get_member(guild.owner_id) if recipient == "server_owner" else member if recipient == "member" else guild.get_member(int(recipient))
+            if target is None and recipient == "server_owner":
+                try:
+                    target = await guild.fetch_member(guild.owner_id)
+                except (discord.Forbidden, discord.HTTPException):
+                    target = None
+            if target is None and recipient not in ("server_owner", "member"):
+                try:
+                    target = await guild.fetch_member(int(recipient))
+                except (discord.Forbidden, discord.HTTPException):
+                    target = None
+            if target is None:
+                print(f"[Herald automation] Could not resolve DM recipient {recipient} in guild {guild.id}.")
+                continue
+            content = str(action.get("message", ""))[:1800]
+            content = content.replace("{member}", member.mention if member is not None else "a member")
+            content = content.replace("{message}", str(getattr(message, "content", ""))[:700] if message is not None else "")
+            content = content.replace("{channel}", f"#{getattr(getattr(message, 'channel', None), 'name', 'unknown')}" if message is not None else "unknown")
+            content = content.replace("{guild}", guild.name)
+            if test:
+                content = f"[automation test] {content}"
+            try:
+                await target.send(content, allowed_mentions=discord.AllowedMentions.none())
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                print(f"[Herald automation] DM action failed in guild {guild.id}: {type(exc).__name__}: {exc}")
 
 
 async def member_join_event(bot, member):
@@ -809,53 +861,28 @@ async def message_tracking(message):
         inactivity["notified"].remove(str(message.author.id))
     save_data()
     for automation in list(config["automations"]):
-        if automation.get("enabled") and automation.get("trigger") == "message_contains":
-            if str(automation.get("condition", "")).casefold() in (message.content or "").casefold():
-                await execute_actions(message.guild, message.author, automation)
-    spam = config["anti_spam"]
-    if not spam.get("enabled"):
-        return
-    key = (message.guild.id, message.author.id)
-    now = time.monotonic()
-    bucket = SPAM_WINDOWS[key]
-    bucket.append(now)
-    window = int(spam.get("window_seconds", 7))
-    while bucket and now - bucket[0] > window:
-        bucket.popleft()
-    threshold = int(spam.get("threshold", 6))
-    if len(bucket) >= threshold and now - SPAM_COOLDOWNS.get(key, 0) >= 60:
-        SPAM_COOLDOWNS[key] = now
-        channel = message.guild.get_channel(int(spam["channel_id"])) if spam.get("channel_id") else message.channel
-        if isinstance(channel, (discord.TextChannel, discord.Thread)):
-            try:
-                await channel.send(f"{message.author.mention}, please slow down a little. The server's anti-spam alert was triggered.", allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
-            except (discord.Forbidden, discord.HTTPException):
-                pass
-        owner = message.guild.get_member(message.guild.owner_id)
-        if owner is None:
-            try:
-                owner = await message.guild.fetch_member(message.guild.owner_id)
-            except (discord.Forbidden, discord.HTTPException):
-                owner = None
-        if owner is not None:
-            content = (message.content or "").strip()
-            if len(content) > 700:
-                content = content[:700] + "…"
-            report = (
-                f"Herald detected possible spam in **{message.guild.name}**.\n"
-                f"Member: {message.author} (ID: {message.author.id})\n"
-                f"Channel: #{getattr(message.channel, 'name', 'unknown')}\n"
-                f"Detection: {len(bucket)} messages in {window} seconds (threshold: {threshold}).\n"
-                f"Message: {content or '[no text content]'}\n"
-                f"Jump to message: {message.jump_url}"
-            )
-            try:
-                await owner.send(report, allowed_mentions=discord.AllowedMentions.none())
-            except (discord.Forbidden, discord.HTTPException) as exc:
-                print(f"[Herald automation] Could not DM server owner {message.guild.owner_id} about possible spam: {type(exc).__name__}: {exc}")
-        else:
-            print(f"[Herald automation] Could not resolve server owner {message.guild.owner_id} to DM about possible spam.")
-
+        if not automation.get("enabled"):
+            continue
+        trigger = automation.get("trigger")
+        matched = False
+        if trigger == "message_contains":
+            matched = bool(automation.get("condition")) and automation["condition"].casefold() in (message.content or "").casefold()
+        elif trigger == "message_repeat":
+            content = re.sub(r"\\s+", " ", (message.content or "").strip()).casefold()
+            if content:
+                key = (message.guild.id, message.author.id, automation.get("id"), content)
+                now = time.monotonic()
+                bucket = MESSAGE_REPEAT_WINDOWS[key]
+                bucket.append(now)
+                window = int(automation.get("window_seconds", 10))
+                while bucket and now - bucket[0] > window:
+                    bucket.popleft()
+                threshold = int(automation.get("repeat_count", 5))
+                if len(bucket) >= threshold and now - MESSAGE_REPEAT_COOLDOWNS.get(key, 0) >= 60:
+                    MESSAGE_REPEAT_COOLDOWNS[key] = now
+                    matched = True
+        if matched:
+            await execute_actions(message.guild, message.author, automation, message=message)
 
 async def maintenance_loop(bot):
     last_inactivity_check = 0
