@@ -319,6 +319,7 @@ def save_automation(guild_id, plan, creator_id):
         "actions": plan["actions"],
         "enabled": True,
         "expires_at": int(time.time()) + int(plan["duration_seconds"]) if plan.get("trigger") == "message_sent" else None,
+        "target_user_id": plan.get("target_user_id"),
         "created_by": int(creator_id),
         "created_at": int(time.time()),
     }
@@ -336,6 +337,7 @@ def update_automation(guild, automation_id, plan, actor_id):
     item["condition"] = plan.get("condition", "")
     item["actions"] = plan["actions"]
     item["expires_at"] = int(time.time()) + int(plan["duration_seconds"]) if plan.get("trigger") == "message_sent" else None
+    item["target_user_id"] = plan.get("target_user_id")
     audit_event(guild.id, actor_id, "automation_edited", f"updated {item['name']} ({item['id']})")
     return item
 
