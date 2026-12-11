@@ -355,7 +355,7 @@ class AutomationConfirmationView(discord.ui.View):
     @discord.ui.button(label="Confirm and enable", style=discord.ButtonStyle.success)
     async def confirm(self, interaction, button):
         guild = interaction.guild
-        if guild is None or guild.id != self.guild_id or not has_access(guild, interaction.user, "automation"):
+        if guild is None or guild.id != self.guild_id or not has_automation_access(guild, interaction.user):
             await interaction.response.send_message("you no longer have permission to enable this automation.", ephemeral=True)
             return
         try:
@@ -434,7 +434,7 @@ class SetupWizardView(discord.ui.View):
     @discord.ui.select(cls=discord.ui.ChannelSelect, channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="Choose the welcome / verification channel", min_values=1, max_values=1)
     async def choose_channel(self, interaction, select):
         self.channel_id = select.values[0].id
-        await interaction.response.send_message(f"role selected: {select.values[0].mention}", ephemeral=True)
+        await interaction.response.send_message(f"welcome channel selected: {select.values[0].mention}", ephemeral=True)
 
     @discord.ui.select(cls=discord.ui.ChannelSelect, channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="Choose the verification channel", min_values=1, max_values=1)
     async def choose_verify_channel(self, interaction, select):
@@ -443,6 +443,9 @@ class SetupWizardView(discord.ui.View):
 
     @discord.ui.button(label="Enable welcome setup", style=discord.ButtonStyle.success)
     async def enable(self, interaction, button):
+        if not has_automation_access(interaction.guild, interaction.user):
+            await interaction.response.send_message("only the server owner, a Herald superuser, or a member trusted for automations can create this automation.", ephemeral=True)
+            return
         if self.role_id is None or self.channel_id is None or self.verify_channel_id is None:
             await interaction.response.send_message("choose a role, welcome channel, and verification channel first.", ephemeral=True)
             return
@@ -750,7 +753,7 @@ async def handle_owner_automation_message(message, bot, generate_ai_response):
             grant_permission(guild.id, target_id, "commands", message.author.id)
             await message.reply(f"<@{target_id}> can now use Herald's delegated server commands.")
         return True
-    if not has_access(guild, message.author, "automation"):
+    if not has_automation_access(guild, message.author):
         return False
     cancel_request = bool(re.search(
         r"\b(stop|cancel|undo|disable|pause|don't|dont|do not|no longer|never)\b",
