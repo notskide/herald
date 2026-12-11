@@ -233,7 +233,7 @@ def validate_plan(guild, incoming):
                 raise ValueError("DM actions must contain 1–1700 characters")
             clean_actions.append({"type": "send_dm", "recipient": "server_owner" if recipient.casefold() in ("server_owner", "owner") else recipient, "message": message_text})
         else:
-            raise ValueError("supported actions are role assignment, channel messages, and direct messages")
+            raise ValueError("supported actions are role assignment, channel messages, direct messages, and selected-message deletion")
     name = re.sub(r"\s+", " ", str(incoming.get("name", "custom automation"))).strip()[:70]
     result = {"name": name or "custom automation", "trigger": trigger, "condition": condition, "actions": clean_actions}
     if trigger == "message_repeat":
@@ -250,7 +250,7 @@ async def plan_from_request(guild, request_text, generate_ai_response):
     channels = [{"name": channel.name, "id": channel.id} for channel in guild.text_channels]
     system = (
         "You translate a server owner's request into one safe Discord automation plan. "
-        "Return exactly one JSON object, with no markdown. Allowed keys: name, trigger, condition, actions. "
+        "Return exactly one JSON object, with no markdown. Allowed keys: name, trigger, condition, actions, target_user_id, duration_seconds, repeat_count, window_seconds. "
         "Allowed triggers: member_join, member_leave, message_contains, message_repeat, message_sent. "
         "For message_repeat, set repeat_count (2-30) and window_seconds (2-300); it detects identical messages from the same member. "
         "For message_sent, set target_user_id to the ID of one listed member and duration_seconds to the requested duration in seconds (60-86400). It runs for that duration and matches only that member's messages. "
