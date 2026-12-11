@@ -1436,6 +1436,274 @@ class ChessGameView(discord.ui.View):
         )
         self.stop()
 
+
+def checkers_directions(piece):
+    if piece.isupper():
+        return [(-1, -1), (-1, 1), (1, -1), (1, 1)]
+    return [(-1, -1), (-1, 1)] if piece == "r" else [(1, -1), (1, 1)]
+
+
+def checkers_captures_from(board, row, col):
+    piece = board[row][col]
+    paths = []
+
+    def search(position_board, current_row, current_col, path, captured_any):
+        found = False
+        for dr, dc in checkers_directions(piece):
+            mr, mc = current_row + dr, current_col + dc
+            nr, nc = current_row + 2 * dr, current_col + 2 * dc
+            if not (0 <= nr < 8 and 0 <= nc < 8 and 0 <= mr < 8 and 0 <= mc < 8):
+                continue
+            middle = position_board[mr][mc]
+            if not middle or middle.lower() == piece.lower() or position_board[nr][nc]:
+                continue
+            next_board = [line[:] for line in position_board]
+            next_board[current_row][current_col] = ""
+            next_board[mr][mc] = ""
+            promoted = piece == "r" and nr == 0 or piece == "b" and nr == 7
+            next_board[nr][nc] = piece.upper() if promoted else piece
+            next_path = path + [(nr, nc)]
+            if promoted:
+                paths.append(next_path)
+                found = True
+            else:
+                before = len(paths)
+                search(next_board, nr, nc, next_path, True)
+                found = found or len(paths) > before
+        if not found and captured_any:
+            paths.append(path)
+
+    search(board, row, col, [(row, col)], False)
+    return paths
+
+
+def checkers_legal_moves(board, side):
+    captures = []
+    simple = []
+    for row in range(8):
+        for col in range(8):
+            piece = board[row][col]
+            if not piece or piece.lower() != side:
+                continue
+            captures.extend(checkers_captures_from(board, row, col))
+            for dr, dc in checkers_directions(piece):
+                nr, nc = row + dr, col + dc
+                if 0 <= nr < 8 and 0 <= nc < 8 and not board[nr][nc]:
+                    simple.append([(row, col), (nr, nc)])
+    return captures if captures else simple
+
+
+def apply_checkers_move(board, path):
+    row, col = path[0]
+    piece = board[row][col]
+    board[row][col] = ""
+    previous = path[0]
+    for current in path[1:]:
+        if abs(current[0] - previous[0]) == 2:
+            mr = (current[0] + previous[0]) // 2
+            mc = (current[1] + previous[1]) // 2
+            board[mr][mc] = ""
+        previous = current
+    if piece == "r" and path[-1][0] == 0:
+        piece = "R"
+    elif piece == "b" and path[-1][0] == 7:
+        piece = "B"
+    board[path[-1][0]][path[-1][1]] = piece
+
+
+def checkers_board_text(board):
+    rows = ["   A B C D E F G H"]
+    for row in range(8):
+        cells = []
+        for col in range(8):
+            piece = board[row][col]
+            cells.append({"r": "🔴", "R": "🔴", "b": "⚫", "B": "⚫"}.get(piece, "▫️" if (row + col) % 2 else "⬛"))
+        rows.append(f"{8-row}  " + " ".join(cells) + f"  {8-row}")
+    rows.append("   A B C D E F G H")
+    return "\n".join(rows)
+
+
+def checkers_embed(board, player_name, note=""):
+    embed = discord.Embed(title="herald · checkers", description=f"{chr(96)*3}text\n{checkers_board_text(board)}\n{chr(96)*3}", color=discord.Color.blurple())
+    red_count = sum(piece.lower() == "r" for line in board for piece in line if piece)
+    black_count = sum(piece.lower() == "b" for line in board for piece in line if piece)
+    embed.add_field(name="pieces", value=f"{player_name}: {red_count} · Herald: {black_count}", inline=True)
+    embed.add_field(name="turn", value=note or "your turn", inline=True)
+    return embed
+
+
+class CheckersMoveSelect(discord.ui.Select):
+    def __init__(self, game):
+        self.game = game
+        moves = checkers_legal_moves(game.board, "r")
+        options = []
+        for path in moves[:25]:
+            route = " → ".join(f"{chr(65+col)}{8-row}" for row, col in path)
+            value = ";".join(f"{row},{col}" for row, col in path)
+            options.append(discord.SelectOption(label=route[:100], value=value, description="capture" if len(path) > 2 else "move"))
+        super().__init__(placeholder="choose a legal move", min_values=1, max_values=1, options=options, disabled=not options)
+
+    async def callback(self, interaction):
+        path = [tuple(map(int, pair.split(","))) for pair in self.values[0].split(";")]
+        await self.game.play_move(interaction, path)
+
+
+class CheckersGameView(discord.ui.View):
+    def __init__(self, board, player_id, player_name):
+        super().__init__(timeout=900)
+        self.board = board
+        self.player_id = player_id
+        self.player_name = player_name
+        if checkers_legal_moves(board, "r"):
+            self.add_item(CheckersMoveSelect(self))
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("this is someone else's checkers game.", ephemeral=True)
+            return False
+        return True
+
+    async def play_move(self, interaction, path):
+        if path not in checkers_legal_moves(self.board, "r"):
+            await interaction.response.send_message("that move isn't legal in this position.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        apply_checkers_move(self.board, path)
+        black_moves = checkers_legal_moves(self.board, "b")
+        black_count = sum(piece.lower() == "b" for line in self.board for piece in line if piece)
+        if not black_moves or black_count == 0:
+            await interaction.edit_original_response(content=f"{self.player_name} wins! Herald has no legal moves left.", embed=checkers_embed(self.board, self.player_name, "you win"), view=None)
+            self.stop()
+            return
+        longest = max((len(move) for move in black_moves), default=0)
+        candidates = [move for move in black_moves if len(move) == longest] if longest > 2 else black_moves
+        apply_checkers_move(self.board, random.choice(candidates))
+        red_moves = checkers_legal_moves(self.board, "r")
+        red_count = sum(piece.lower() == "r" for line in self.board for piece in line if piece)
+        if not red_moves or red_count == 0:
+            await interaction.edit_original_response(content="Herald wins this round.", embed=checkers_embed(self.board, self.player_name, "Herald wins"), view=None)
+            self.stop()
+            return
+        await interaction.edit_original_response(embed=checkers_embed(self.board, self.player_name, "your turn"), view=CheckersGameView(self.board, self.player_id, self.player_name))
+
+    @discord.ui.button(label="resign", style=discord.ButtonStyle.danger, row=1)
+    async def resign(self, interaction, button):
+        await interaction.response.edit_message(content=f"{self.player_name} resigned. Herald wins.", embed=checkers_embed(self.board, self.player_name, "resigned"), view=None)
+        self.stop()
+
+
+def make_sudoku_solution():
+    digits = list(range(1, 10))
+    random.shuffle(digits)
+    bands = list(range(3))
+    random.shuffle(bands)
+    rows = [band * 3 + offset for band in bands for offset in random.sample(range(3), 3)]
+    stacks = list(range(3))
+    random.shuffle(stacks)
+    cols = [stack * 3 + offset for stack in stacks for offset in random.sample(range(3), 3)]
+    return [[digits[(row * 3 + row // 3 + col) % 9] for col in cols] for row in rows]
+
+
+def sudoku_puzzle():
+    solution = make_sudoku_solution()
+    puzzle = [row[:] for row in solution]
+    positions = [(row, col) for row in range(9) for col in range(9)]
+    random.shuffle(positions)
+    for row, col in positions[:48]:
+        puzzle[row][col] = 0
+    return puzzle, solution
+
+
+def sudoku_board_text(board):
+    lines = []
+    for row in range(9):
+        if row in (3, 6):
+            lines.append("------+-------+------")
+        cells = []
+        for col in range(9):
+            if col in (3, 6):
+                cells.append("|")
+            cells.append(str(board[row][col]) if board[row][col] else "·")
+        lines.append(" ".join(cells))
+    return "\n".join(lines)
+
+
+class SudokuEntryModal(discord.ui.Modal, title="enter a sudoku number"):
+    row = discord.ui.TextInput(label="row (1–9)", placeholder="e.g. 4", min_length=1, max_length=1)
+    col = discord.ui.TextInput(label="column (1–9)", placeholder="e.g. 7", min_length=1, max_length=1)
+    digit = discord.ui.TextInput(label="number (1–9)", placeholder="e.g. 6", min_length=1, max_length=1)
+
+    def __init__(self, game):
+        super().__init__()
+        self.game = game
+
+    async def on_submit(self, interaction):
+        try:
+            row = int(self.row.value) - 1
+            col = int(self.col.value) - 1
+            digit = int(self.digit.value)
+            if not (0 <= row < 9 and 0 <= col < 9 and 1 <= digit <= 9):
+                raise ValueError
+        except ValueError:
+            await interaction.response.send_message("use numbers from 1 to 9 for the row, column, and digit.", ephemeral=True)
+            return
+        if self.game.puzzle[row][col] != 0:
+            await interaction.response.send_message("that square is part of the original puzzle and can't be changed.", ephemeral=True)
+            return
+        if digit != self.game.solution[row][col]:
+            await interaction.response.send_message("not quite — try another number. the board hasn't changed.", ephemeral=True)
+            return
+        self.game.board[row][col] = digit
+        await interaction.response.edit_message(embed=self.game.embed(), view=SudokuGameView(self.game))
+
+
+class SudokuGame:
+    def __init__(self, player_id, player_name):
+        self.player_id = player_id
+        self.player_name = player_name
+        self.puzzle, self.solution = sudoku_puzzle()
+        self.board = [row[:] for row in self.puzzle]
+
+    def embed(self):
+        filled = sum(value != 0 for row in self.board for value in row)
+        embed = discord.Embed(title="herald · sudoku", description=f"{chr(96)*3}text\n{sudoku_board_text(self.board)}\n{chr(96)*3}", color=discord.Color.blurple())
+        embed.add_field(name="progress", value=f"{filled}/81 cells filled", inline=True)
+        embed.add_field(name="how to play", value="use **enter number** and provide a row, column, and digit. rows and columns are numbered 1–9.", inline=False)
+        return embed
+
+
+class SudokuGameView(discord.ui.View):
+    def __init__(self, game):
+        super().__init__(timeout=1800)
+        self.game = game
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.game.player_id:
+            await interaction.response.send_message("this is someone else's sudoku.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="enter number", style=discord.ButtonStyle.primary)
+    async def enter_number(self, interaction, button):
+        await interaction.response.send_modal(SudokuEntryModal(self.game))
+
+    @discord.ui.button(label="check progress", style=discord.ButtonStyle.success)
+    async def check_progress(self, interaction, button):
+        if all(self.game.board[row][col] == self.game.solution[row][col] for row in range(9) for col in range(9)):
+            await interaction.response.edit_message(content=f"solved! excellent work, {self.game.player_name} :>", embed=self.game.embed(), view=None)
+            self.stop()
+        else:
+            filled = sum(value != 0 for row in self.game.board for value in row)
+            await interaction.response.send_message(f"not finished yet — {filled}/81 cells filled.", ephemeral=True)
+
+    @discord.ui.button(label="give up", style=discord.ButtonStyle.danger)
+    async def give_up(self, interaction, button):
+        for row in range(9):
+            self.game.board[row] = self.game.solution[row][:]
+        await interaction.response.edit_message(content="here's the completed solution.", embed=self.game.embed(), view=None)
+        self.stop()
+
+
 def build_command_tree(bot, generate_ai_response):
     
     automate_group = app_commands.Group(name="automate", description="Create automations from plain English")
@@ -1762,6 +2030,29 @@ def build_command_tree(bot, generate_ai_response):
             embed=discord.Embed(title="♟ herald chess", description="**Select piece → select square**\nChoose the piece first, then its destination. No chess notation needed.\n\n**Chess notation**\nChoose moves like e4, Nf3, or Bxc4 from a list.", color=discord.Color.blurple()),
             view=view,
         )
+
+    @game_group.command(name="checkers", description="Play checkers against Herald")
+    async def game_checkers(interaction: discord.Interaction):
+        board = [["" for _ in range(8)] for _ in range(8)]
+        for row in range(3):
+            for col in range(8):
+                if (row + col) % 2 == 1:
+                    board[row][col] = "b"
+        for row in range(5, 8):
+            for col in range(8):
+                if (row + col) % 2 == 1:
+                    board[row][col] = "r"
+        view = CheckersGameView(board, interaction.user.id, interaction.user.display_name)
+        await interaction.response.send_message(
+            content="you play red and move first. captures are mandatory; multi-jumps are handled automatically.",
+            embed=checkers_embed(board, interaction.user.display_name, "your turn"),
+            view=view,
+        )
+
+    @game_group.command(name="sudoku", description="Start a new sudoku puzzle")
+    async def game_sudoku(interaction: discord.Interaction):
+        game = SudokuGame(interaction.user.id, interaction.user.display_name)
+        await interaction.response.send_message(embed=game.embed(), view=SudokuGameView(game))
 
     @game_group.command(name="riddle", description="Get a riddle and reveal its answer when ready")
     async def game_riddle(interaction: discord.Interaction):
