@@ -72,6 +72,15 @@ def has_access(guild, user, scope):
     return "admin" in granted or scope in granted
 
 
+def has_automation_access(guild, user):
+    if not guild or not user:
+        return False
+    if is_owner(guild, user) or is_superuser(user):
+        return True
+    granted = set(guild_config(guild.id).get("permissions", {}).get(str(user.id), []))
+    return "automation" in granted
+
+
 def can_manage(guild, user):
     return has_access(guild, user, "admin")
 
@@ -377,12 +386,45 @@ class SetupWizardView(discord.ui.View):
         self.role_id = None
         self.channel_id = None
         self.verify_channel_id = None
+        self.trusted_user_ids = set()
 
     async def interaction_check(self, interaction):
         if interaction.guild is None or interaction.guild.id != self.guild_id or not can_manage(interaction.guild, interaction.user):
             await interaction.response.send_message("only the server owner or an authorized server manager can use this setup.", ephemeral=True)
             return False
         return True
+
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Choose members trusted to manage automations", min_values=1, max_values=10)
+    async def choose_trusted_members(self, interaction, select):
+        if not (is_owner(interaction.guild, interaction.user) or is_superuser(interaction.user)):
+            await interaction.response.send_message("only the server owner or a Herald superuser can change trusted automation members.", ephemeral=True)
+            return
+        self.trusted_user_ids = {member.id for member in select.values if not member.bot and member.id != interaction.guild.owner_id}
+        await interaction.response.send_message(f"selected {len(self.trusted_user_ids)} member(s). use the trust or untrust button to apply the change.", ephemeral=True)
+
+    @discord.ui.button(label="Trust selected members", style=discord.ButtonStyle.primary)
+    async def trust_members(self, interaction, button):
+        if not (is_owner(interaction.guild, interaction.user) or is_superuser(interaction.user)):
+            await interaction.response.send_message("only the server owner or a Herald superuser can grant trusted automation access.", ephemeral=True)
+            return
+        if not self.trusted_user_ids:
+            await interaction.response.send_message("select at least one member first.", ephemeral=True)
+            return
+        for user_id in self.trusted_user_ids:
+            grant_permission(interaction.guild.id, user_id, "automation", interaction.user.id)
+        await interaction.response.send_message(f"granted automation access to {len(self.trusted_user_ids)} selected member(s).", ephemeral=True)
+
+    @discord.ui.button(label="Untrust selected members", style=discord.ButtonStyle.danger)
+    async def untrust_members(self, interaction, button):
+        if not (is_owner(interaction.guild, interaction.user) or is_superuser(interaction.user)):
+            await interaction.response.send_message("only the server owner or a Herald superuser can revoke trusted automation access.", ephemeral=True)
+            return
+        if not self.trusted_user_ids:
+            await interaction.response.send_message("select at least one member first.", ephemeral=True)
+            return
+        for user_id in self.trusted_user_ids:
+            revoke_permission(interaction.guild.id, user_id, "automation", interaction.user.id)
+        await interaction.response.send_message(f"revoked automation access from {len(self.trusted_user_ids)} selected member(s).", ephemeral=True)
 
     @discord.ui.select(cls=discord.ui.RoleSelect, placeholder="Choose the role new members should receive", min_values=1, max_values=1)
     async def choose_role(self, interaction, select):
@@ -392,7 +434,7 @@ class SetupWizardView(discord.ui.View):
     @discord.ui.select(cls=discord.ui.ChannelSelect, channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="Choose the welcome / verification channel", min_values=1, max_values=1)
     async def choose_channel(self, interaction, select):
         self.channel_id = select.values[0].id
-        await interaction.response.send_message(f"channel selected: {select.values[0].mention}", ephemeral=True)
+        await interaction.response.send_message(f"role selected: {select.values[0].mention}", ephemeral=True)
 
     @discord.ui.select(cls=discord.ui.ChannelSelect, channel_types=[discord.ChannelType.text, discord.ChannelType.news], placeholder="Choose the verification channel", min_values=1, max_values=1)
     async def choose_verify_channel(self, interaction, select):
@@ -991,14 +1033,14 @@ class WouldYouRatherView(discord.ui.View):
 
 
 def build_command_tree(bot, generate_ai_response):
-    root = app_commands.Group(name="herald", description="Herald server assistant and automation tools")
+    
     automate_group = app_commands.Group(name="automate", description="Create automations from plain English")
     automations_group = app_commands.Group(name="automations", description="Manage this server's automations")
     permissions_group = app_commands.Group(name="permissions", description="Manage delegated Herald access")
     game_group = app_commands.Group(name="game", description="Play quick games with Herald")
     role_permissions_group = app_commands.Group(name="role-permissions", description="Manage Discord role permissions")
 
-    @root.command(name="setup", description="Open the guided welcome and verification setup")
+    @bot.tree.command(name="setup", description="Open the guided welcome and verification setup")
     async def setup(interaction: discord.Interaction):
         if interaction.guild is None or not can_manage(interaction.guild, interaction.user):
             await interaction.response.send_message("you need server management permission to open setup.", ephemeral=True)
@@ -1012,7 +1054,7 @@ def build_command_tree(bot, generate_ai_response):
     @automate_group.command(name="request", description="Describe an automation in normal language")
     @app_commands.describe(request="What should happen, and when?")
     async def automate_request(interaction: discord.Interaction, request: str):
-        if interaction.guild is None or not has_access(interaction.guild, interaction.user, "automation"):
+        if interaction.guild is None or not has_automation_access(interaction.guild, interaction.user):
             await interaction.response.send_message("you don't have permission to create automations in this server.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -1024,12 +1066,12 @@ def build_command_tree(bot, generate_ai_response):
 
     @automations_group.command(name="list", description="List this server's saved automations")
     async def automations_list(interaction: discord.Interaction):
-        if interaction.guild is None or not has_access(interaction.guild, interaction.user, "automation"):
+        if interaction.guild is None or not has_automation_access(interaction.guild, interaction.user):
             await interaction.response.send_message("you don't have permission to view server automations.", ephemeral=True)
             return
         items = guild_config(interaction.guild.id)["automations"]
         if not items:
-            await interaction.response.send_message("there aren't any automations set up yet. try /herald setup or /herald automate request.", ephemeral=True)
+            await interaction.response.send_message("there aren't any automations set up yet. try /setup or /automate request.", ephemeral=True)
             return
         lines = [f"{item['id']} · {item['name']} · {item['trigger']} · {'on' if item.get('enabled') else 'paused'}" for item in items[:12]]
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
@@ -1037,7 +1079,7 @@ def build_command_tree(bot, generate_ai_response):
     @automations_group.command(name="edit", description="Edit an automation using a new plain-English request")
     @app_commands.describe(automation_id="The automation ID to replace", request="How the automation should work after the edit")
     async def automations_edit(interaction: discord.Interaction, automation_id: str, request: str):
-        if interaction.guild is None or not has_access(interaction.guild, interaction.user, "automation"):
+        if interaction.guild is None or not has_automation_access(interaction.guild, interaction.user):
             await interaction.response.send_message("you don't have permission to edit automations.", ephemeral=True)
             return
         if get_automation(interaction.guild, automation_id) is None:
@@ -1056,7 +1098,7 @@ def build_command_tree(bot, generate_ai_response):
             await interaction.followup.send(f"i couldn't prepare that edit: {str(exc)[:700]}", ephemeral=True)
 
     async def change_automation(interaction, automation_id, mode):
-        if interaction.guild is None or not has_access(interaction.guild, interaction.user, "automation"):
+        if interaction.guild is None or not has_automation_access(interaction.guild, interaction.user):
             await interaction.response.send_message("you don't have permission to manage automations.", ephemeral=True)
             return
         item = get_automation(interaction.guild, automation_id)
@@ -1086,7 +1128,7 @@ def build_command_tree(bot, generate_ai_response):
 
     @automations_group.command(name="test", description="Test an automation's message actions")
     async def automations_test(interaction: discord.Interaction, automation_id: str):
-        if interaction.guild is None or not has_access(interaction.guild, interaction.user, "automation"):
+        if interaction.guild is None or not has_automation_access(interaction.guild, interaction.user):
             await interaction.response.send_message("you don't have permission to test automations.", ephemeral=True)
             return
         item = get_automation(interaction.guild, automation_id)
@@ -1141,7 +1183,7 @@ def build_command_tree(bot, generate_ai_response):
         lines = [f"<@{user_id}> · {', '.join(scopes)}" for user_id, scopes in entries.items()]
         await interaction.response.send_message("\n".join(lines[:25]), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-    @root.command(name="audit", description="View recent Herald configuration and automation actions")
+    @bot.tree.command(name="audit", description="View recent Herald configuration and automation actions")
     async def audit(interaction: discord.Interaction):
         if interaction.guild is None or not can_manage(interaction.guild, interaction.user):
             await interaction.response.send_message("you need server management permission to view the audit log.", ephemeral=True)
@@ -1156,7 +1198,7 @@ def build_command_tree(bot, generate_ai_response):
         ]
         await interaction.response.send_message("\n".join(lines), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
-    @root.command(name="template", description="Enable or disable a ready-made server automation")
+    @bot.tree.command(name="template", description="Enable or disable a ready-made server automation")
     @app_commands.describe(name="The template to change", channel="Where Herald should post alerts", days="Inactivity threshold in days")
     @app_commands.choices(name=[
         app_commands.Choice(name="Enable anti-spam alerts", value="anti_spam"),
@@ -1204,7 +1246,7 @@ def build_command_tree(bot, generate_ai_response):
             item = save_automation(interaction.guild.id, plan, interaction.user.id)
             await interaction.response.send_message(f"goodbye messages enabled in {target.mention} ({item['id']}).", ephemeral=True)
 
-    @root.command(name="schedule", description="Schedule an announcement using an ISO date and time")
+    @bot.tree.command(name="schedule", description="Schedule an announcement using an ISO date and time")
     @app_commands.describe(channel="Where to post", time_utc="ISO date and time with timezone, e.g. 2026-12-01T18:30:00+00:00", message="Announcement text")
     async def schedule(interaction: discord.Interaction, channel: discord.TextChannel, time_utc: str, message: str):
         if interaction.guild is None or not can_manage(interaction.guild, interaction.user):
@@ -1239,7 +1281,7 @@ def build_command_tree(bot, generate_ai_response):
         audit_event(interaction.guild.id, interaction.user.id, "announcement_scheduled", f"schedule {schedule_id} in channel {channel.id} at {timestamp}")
         await interaction.response.send_message(f"announcement scheduled for <t:{timestamp}:F> in {channel.mention}.", ephemeral=True)
 
-    @root.command(name="status", description="Check Herald's server permissions and feature status")
+    @bot.tree.command(name="status", description="Check Herald's server permissions and feature status")
     async def status(interaction: discord.Interaction):
         if interaction.guild is None:
             await interaction.response.send_message("use this command inside a server.", ephemeral=True)
@@ -1259,7 +1301,7 @@ def build_command_tree(bot, generate_ai_response):
         embed.set_footer(text="Herald 4.3.0")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @root.command(name="command", description="Use a delegated, non-destructive Herald command")
+    @bot.tree.command(name="command", description="Use a delegated, non-destructive Herald command")
     @app_commands.describe(action="The action to run")
     @app_commands.choices(action=[
         app_commands.Choice(name="Ping", value="ping"),
@@ -1379,19 +1421,18 @@ def build_command_tree(bot, generate_ai_response):
         except (discord.Forbidden, discord.HTTPException) as exc:
             await interaction.response.send_message(f"discord wouldn't let me edit that role: {str(exc)[:450]}", ephemeral=True)
 
-    root.add_command(automate_group)
-    root.add_command(automations_group)
-    root.add_command(permissions_group)
-    root.add_command(game_group)
-    root.add_command(role_permissions_group)
-    bot.tree.add_command(root)
+    bot.tree.add_command(automate_group)
+    bot.tree.add_command(automations_group)
+    bot.tree.add_command(permissions_group)
+    bot.tree.add_command(game_group)
+    bot.tree.add_command(role_permissions_group)
 
 
 def install_herald_admin(bot, generate_ai_response, super_users=None):
     SUPER_USERS.clear()
     SUPER_USERS.update(int(user_id) for user_id in (super_users or []))
     load_data()
-    if bot.tree.get_command("herald") is None:
+    if bot.tree.get_command("setup") is None:
         build_command_tree(bot, generate_ai_response)
 
     async def ready_listener():
