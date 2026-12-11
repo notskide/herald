@@ -1658,7 +1658,9 @@ def landing_embed(state):
     embed.add_field(name="SIM TIME", value=f"{state.elapsed_seconds // 60:02d}:{state.elapsed_seconds % 60:02d}", inline=True)
     if state.finished:
         sink = abs(state.touchdown_fpm or 0)
-        if state.result == "short":
+        if state.result == "aborted":
+            verdict = "flight ended before touchdown."
+        elif state.result == "short":
             verdict = "landed before reaching the runway."
         elif state.result == "overshoot":
             verdict = "crossed the runway threshold too high."
@@ -1678,9 +1680,12 @@ def landing_embed(state):
                 verdict += " aircraft was not wings-level."
             else:
                 verdict += " smooth landing!"
-        embed.add_field(name="TOUCHDOWN FPM", value=f"{state.touchdown_fpm:+,} FPM", inline=True)
+        if state.touchdown_fpm is not None:
+            embed.add_field(name="TOUCHDOWN FPM", value=f"{state.touchdown_fpm:+,} FPM", inline=True)
+            embed.set_footer(text=f"{state.player_name} · {sink:,} ft/min sink rate")
+        else:
+            embed.set_footer(text=f"{state.player_name} · no touchdown recorded")
         embed.add_field(name="RESULT", value=verdict, inline=False)
-        embed.set_footer(text=f"{state.player_name} · {sink:,} ft/min sink rate")
     else:
         embed.set_footer(text="arcade flight sim · each control tap advances 5 seconds")
     return embed
