@@ -12,6 +12,7 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 ## what herald can do
 
 - chat naturally and keep conversation history.
+- let each user clear their own personal saved memory with `/reset`.
 - create automations from plain english requests.
 - react to new members, members leaving, and messages containing a phrase.
 - assign roles and send messages to channels through approved automations.
@@ -99,7 +100,7 @@ Discord Administrator permissions do not automatically grant automation access. 
 
 ## slash commands
 
-Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, and `/role-permissions set`.
+Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/role-permissions set`, and `/reset`.
 
 ## automation controls
 
@@ -137,7 +138,7 @@ utc is recommended.
 
 ## memory and privacy
 
-herald stores conversations as original exchanges inside its memory channel. categories are private to the person they belong to when herald retrieves memory, while the separate global archive is reserved for broadly useful, non personal information.
+herald stores conversations as original exchanges inside its memory channel. categories are private to the person they belong to when herald retrieves memory, while the separate global archive is reserved for broadly useful, non personal information. Users can run `/reset` to clear all of their own personal memory; this does not delete shared server knowledge or their Discord messages. Herald asks for confirmation before clearing anything.
 
 a category gets another numbered part when it reaches discord's 2,000 character message limit. herald also has basic secret redaction and can leave an exchange out of memory when asked.
 
