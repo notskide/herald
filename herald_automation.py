@@ -1218,7 +1218,7 @@ class ChessModeView(discord.ui.View):
 
 
 class ChessGameView(discord.ui.View):
-    def __init__(self, board, player_id, player_name, generate_ai_response, page=0, ai_note="", mode="notation", selected_from=None):
+    def __init__(self, board, player_id, player_name, generate_ai_response, page=0, ai_note="", mode="notation", selected_from=None, destination_page=0):
         super().__init__(timeout=600)
         self.board = board
         self.player_id = player_id
@@ -1228,7 +1228,7 @@ class ChessGameView(discord.ui.View):
         self.ai_note = ai_note
         self.mode = mode
         self.selected_from = selected_from
-        self.destination_page = 0
+        self.destination_page = destination_page
         legal_count = board.legal_moves.count()
         self.page_count = max(1, (legal_count + 24) // 25)
         if mode == "piece":
@@ -1318,9 +1318,8 @@ class ChessGameView(discord.ui.View):
             self.destination_page = max(0, self.destination_page - 1)
             new_view = ChessGameView(
                 self.board, self.player_id, self.player_name, self.generate_ai_response,
-                self.page, self.ai_note, self.mode, self.selected_from,
+                self.page, self.ai_note, self.mode, self.selected_from, self.destination_page,
             )
-            new_view.destination_page = self.destination_page
         else:
             self.page = max(0, self.page - 1)
             new_view = ChessGameView(
@@ -1338,9 +1337,8 @@ class ChessGameView(discord.ui.View):
             self.destination_page = min(self.destination_page_count - 1, self.destination_page + 1)
             new_view = ChessGameView(
                 self.board, self.player_id, self.player_name, self.generate_ai_response,
-                self.page, self.ai_note, self.mode, self.selected_from,
+                self.page, self.ai_note, self.mode, self.selected_from, self.destination_page,
             )
-            new_view.destination_page = self.destination_page
         else:
             self.page = min(self.page_count - 1, self.page + 1)
             new_view = ChessGameView(
