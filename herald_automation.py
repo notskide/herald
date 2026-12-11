@@ -989,6 +989,13 @@ async def maintenance_loop(bot):
     while not bot.is_closed():
         now = int(time.time())
         changed = False
+        for guild_id, config in DATA.get("guilds", {}).items():
+            for automation in config.get("automations", []):
+                expires_at = automation.get("expires_at")
+                if automation.get("enabled") and automation.get("trigger") == "message_sent" and expires_at and now >= int(expires_at):
+                    automation["enabled"] = False
+                    audit_event(int(guild_id), automation.get("created_by"), "automation_expired", f"{automation.get('name', 'automation')} ({automation.get('id')})")
+                    changed = True
         pending = []
         for item in DATA.get("scheduled", []):
             if int(item.get("run_at", 0)) > now:
