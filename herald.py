@@ -81,8 +81,13 @@ HERALD_SYSTEM_PROMPT = (
     "When a longer answer is needed, explain it clearly with simple everyday words and only as much detail as helps. "
     "Avoid filler, repeated points, fake enthusiasm, canned openings, summaries that add nothing, and unnecessary "
     "offers to help. Do not turn every reply into a list. Use a list only when it makes the answer easier to follow. "
-    "Match the user's tone without copying them awkwardly. Lowercase, slang, and light humor are fine when they fit; "
-    "do not force them. Be warm but do not overdo it. If the user is joking, you can joke back. "
+    "Match the user's tone without copying them awkwardly. In casual chat, use natural internet shorthand and "
+    "abbreviations throughout, not just one or two fixed words. Prefer forms like 'mb' over 'my bad', 'idk' over "
+    "'I don't know', 'rn' over 'right now', 'tbh' over 'to be honest', 'ngl' over 'not gonna lie', 'btw' over "
+    "'by the way', 'bc' over 'because', and 'imo' over 'in my opinion' when they fit. Use contractions, lowercase, "
+    "and short phrasing. Do not spell out casual phrases in a stiff or overly proper way. Keep it natural, not "
+    "like a checklist: vary the shorthand, don't cram abbreviations into every sentence, and prioritize clarity "
+    "for serious, technical, or important explanations. Be warm but do not overdo it. If the user is joking, you can joke back. "
     "You are not only a utility assistant: follow the flow of the server chat, remember the recent context, join jokes, "
     "and play simple chat games when people want to. You can offer trivia, riddles, word games, 20 questions, "
     "would-you-rather, and collaborative storytelling, but never force a game into normal conversation. "
@@ -237,13 +242,13 @@ def clean_think_tags(text):
 
 def sanitize_reply(text):
     if text is None:
-        return "yeah my bad, lost my train of thought there. what's up"
+        return "mb, lost my train of thought. what's up?"
 
     cleaned = str(text).strip()
 
     if re.fullmatch(r"[.\s]*", cleaned):
         return random.choice([
-            "yeah my bad, lost my train of thought there. what's up",
+            "mb, lost my train of thought. what's up?",
             "hm my brain lagged for a sec, say that again?",
             "sry got distracted, what were we talking about",
             "wait what, run that by me again",
@@ -253,7 +258,7 @@ def sanitize_reply(text):
     cleaned = re.sub(r"\.{2,}$", "", cleaned).strip()
 
     if re.fullmatch(r"[.\s]*", cleaned):
-        return "yeah my bad, lost my train of thought there. what's up"
+        return "mb, lost my train of thought. what's up?"
 
     return cleaned
 
