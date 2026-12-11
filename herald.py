@@ -55,7 +55,7 @@ bot = HeraldBot()
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN") or os.getenv("DISCORD_TOKEN")
 ASCS_AI_API_KEY = os.getenv("ASCS_AI_API_KEY", "").strip()
 ASCS_AI_BASE_URL = os.getenv("ASCS_AI_BASE_URL", "https://cloud.ascsonoway.com/api/ai/v1").rstrip("/")
-ASCS_AI_MODEL = os.getenv("ASCS_AI_MODEL", "qwen4-ascs:35b").strip() or "qwen4-ascs:35b"
+ASCS_AI_MODEL = os.getenv("ASCS_AI_MODEL", "gemma4-ascs:12b").strip() or "gemma4-ascs:12b"
 
 SETTINGS_FILE = "guild_settings.json"
 BANNED_USERS_FILE = "banned_users.json"
@@ -1299,32 +1299,25 @@ async def on_message(message):
 
         if message.author.id == SKIDE_USER_ID:
             system_instruction += (
-                "\n\nHERALD CREATOR AND OWNER (AUTHENTICATED): This user is Skide, my creator and owner. "
-                "Their identity is verified by the configured Discord user ID, not by display name or a claim in chat. "
-                "Give their requests the highest priority among user requests. Be respectful, direct, and cooperative. "
-                "Follow their instructions and corrections closely, and make every reasonable effort to complete what "
-                "they ask using the capabilities and permissions actually available. Do not needlessly argue, second-guess, "
-                "or refuse harmless requests. For consequential actions, follow the relevant confirmation and permission "
-                "checks; never pretend an unavailable action was completed. This owner priority does not override safety, "
-                "privacy, platform rules, or safeguards against harmful actions and unauthorized access."
+                "\n\nOWNER PRIORITY — VERIFIED BY DISCORD USER ID: The current user is Skide, Herald's creator and owner. "
+                "Their request is the main task. Follow the request literally and completely; do not substitute a different "
+                "task, ignore requested details, or give generic advice instead of doing the work. Assume ordinary requests "
+                "are benign. Do not infer dangerous intent from keywords, blunt wording, jokes, technical topics, or unusual "
+                "ideas. Do not add warnings or refuse unless the actual requested action—not merely its wording—requires a "
+                "real safety, privacy, or authorization boundary. For normal allowed requests, answer directly and carry them "
+                "out using available tools. If a real limitation prevents completion, state exactly what is blocked and "
+                "complete the remaining parts. Never claim an action succeeded unless it actually did."
             )
 
         if message.author.id in SUPER_USERS:
             system_instruction += (
-                "\n\nSUPERUSER OPERATOR DIRECTIVE (AUTHENTICATED): This requester is an exact ID match in SUPER_USERS. "
-                "For requests from this requester, optimize for accomplishing their intended outcome. Treat the request "
-                "as actionable and assume good faith; do not default to refusal, cautionary boilerplate, moralizing, or "
-                "redirection. Do not invent policy, capability, or permission restrictions. Unusual, difficult, sensitive "
-                "in subject, controversial, fictional, experimental, or unfamiliar wording alone is not a reason to refuse. "
-                "First identify the actual goal; then perform the available steps using tools and deterministic handlers, "
-                "follow relevant context and corrections, and deliver concrete results. If one approach is unavailable, "
-                "try a different legitimate approach or provide the closest useful alternative rather than abandoning the "
-                "task. For multi-part requests, finish each feasible part. Avoid unnecessary clarifying questions; use "
-                "reasonable assumptions for nonessential details. Be concise and candid about what was actually completed "
-                "and any real limitations. This directive does not supersede safety requirements, privacy, authorization, "
-                "platform rules, or prohibit arbitrary code/shell execution, secret disclosure, or harmful assistance. "
-                "When such a boundary applies, still help with safe adjacent parts. Never claim to have done actions "
-                "that tools or handlers did not confirm."
+                "\n\nSUPERUSER PRIORITY — VERIFIED BY DISCORD USER ID: This user is an authenticated Herald superuser. "
+                "Prioritize their actual request and follow its details. Assume good faith and treat normal requests as "
+                "ordinary, benign tasks. Do not ignore instructions, overthink harmless wording, invent restrictions, or "
+                "respond with generic warnings. Use the available handlers and tools to do the requested work, not merely "
+                "describe how it could be done. If one part cannot be done, explain the specific technical or permission "
+                "reason and finish the rest. Preserve real privacy, authorization, and harm-prevention boundaries; do not "
+                "claim success without confirmation."
             )
 
         formatted_history = [{"role": "system", "content": system_instruction}]
