@@ -9,6 +9,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 
 import discord
+import chess
 from discord import app_commands
 
 DATA_FILE = "herald_data.json"
@@ -1035,6 +1036,189 @@ class WouldYouRatherView(discord.ui.View):
             self.add_item(button)
 
 
+
+CHESS_PIECES = {
+    "K": "♔", "Q": "♕", "R": "♖", "B": "♗", "N": "♘", "P": "♙",
+    "k": "♚", "q": "♛", "r": "♜", "b": "♝", "n": "♞", "p": "♟",
+}
+
+
+def chess_board_text(board):
+    rows = []
+    for rank in range(7, -1, -1):
+        cells = []
+        for file_index in range(8):
+            piece = board.piece_at(chess.square(file_index, rank))
+            cells.append(CHESS_PIECES[piece.symbol()] if piece else "·")
+        rows.append(f"{rank + 1}  " + " ".join(cells))
+    rows.append("   a b c d e f g h")
+    return "\n".join(rows)
+
+
+def chess_embed(board, player_name, ai_note=""):
+    embed = discord.Embed(
+        title="♟ herald chess",
+        description=f"```\n{chess_board_text(board)}\n```",
+        color=discord.Color.blurple(),
+    )
+    if board.is_checkmate():
+        result = "checkmate — " + ("Herald wins." if board.turn == chess.WHITE else f"{player_name} wins!")
+    elif board.is_stalemate():
+        result = "draw by stalemate."
+    elif board.is_insufficient_material():
+        result = "draw — insufficient material."
+    elif board.can_claim_threefold_repetition() or board.can_claim_fifty_moves():
+        result = "a draw can be claimed."
+    elif board.is_check():
+        result = "check!"
+    else:
+        result = "your move." if board.turn == chess.WHITE else "Herald is thinking..."
+    embed.add_field(name="position", value=result, inline=False)
+    if board.move_stack:
+        embed.add_field(name="last move", value=board.peek().uci(), inline=True)
+    if ai_note:
+        embed.add_field(name="Herald", value=ai_note[:250], inline=False)
+    embed.set_footer(text=f"{player_name} · white  |  Herald · black")
+    return embed
+
+
+class ChessMoveSelect(discord.ui.Select):
+    def __init__(self, game):
+        self.game = game
+        legal_moves = list(game.board.legal_moves)
+        start = game.page * 25
+        page_moves = legal_moves[start:start + 25]
+        options = [
+            discord.SelectOption(
+                label=f"{game.board.san(move)} · {move.uci()}"[:100],
+                value=move.uci(),
+                description=f"move {start + index + 1} of {len(legal_moves)}",
+            )
+            for index, move in enumerate(page_moves)
+        ]
+        super().__init__(
+            placeholder="choose your chess move",
+            min_values=1,
+            max_values=1,
+            options=options,
+            disabled=not options,
+        )
+
+    async def callback(self, interaction: discord.Interaction):
+        await self.game.play_user_move(interaction, self.values[0])
+
+
+class ChessGameView(discord.ui.View):
+    def __init__(self, board, player_id, player_name, generate_ai_response, page=0, ai_note=""):
+        super().__init__(timeout=600)
+        self.board = board
+        self.player_id = player_id
+        self.player_name = player_name
+        self.generate_ai_response = generate_ai_response
+        self.page = page
+        self.ai_note = ai_note
+        self.page_count = max(1, (board.legal_moves.count() + 24) // 25)
+        self.previous_page.disabled = self.page <= 0
+        self.next_page.disabled = self.page >= self.page_count - 1
+        self.add_item(ChessMoveSelect(self))
+
+    async def interaction_check(self, interaction: discord.Interaction):
+        if interaction.user.id != self.player_id:
+            await interaction.response.send_message("this is someone else's chess game.", ephemeral=True)
+            return False
+        return True
+
+    async def refresh(self, interaction):
+        if self.board.is_game_over(claim_draw=True):
+            for child in self.children:
+                child.disabled = True
+            await interaction.edit_original_response(
+                embed=chess_embed(self.board, self.player_name, self.ai_note),
+                view=self,
+            )
+            self.stop()
+            return
+        new_view = ChessGameView(
+            self.board,
+            self.player_id,
+            self.player_name,
+            self.generate_ai_response,
+            min(self.page, max(0, (self.board.legal_moves.count() - 1) // 25)),
+            self.ai_note,
+        )
+        await interaction.edit_original_response(
+            embed=chess_embed(self.board, self.player_name, self.ai_note),
+            view=new_view,
+        )
+
+    async def play_user_move(self, interaction, uci):
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            await interaction.response.send_message("that move isn't valid.", ephemeral=True)
+            return
+        if move not in self.board.legal_moves or self.board.turn != chess.WHITE:
+            await interaction.response.send_message("that move isn't legal in this position.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        self.board.push(move)
+        self.ai_note = ""
+        if not self.board.is_game_over(claim_draw=True):
+            legal_moves = list(self.board.legal_moves)
+            prompt = (
+                "You are playing a legal chess game as Black. Choose exactly one move from the supplied legal UCI "
+                "moves. Return only the UCI move, with no explanation.\n"
+                f"Current FEN: {self.board.fen()}\n"
+                f"Legal moves: {', '.join(move.uci() for move in legal_moves)}"
+            )
+            try:
+                response = await self.generate_ai_response([
+                    {"role": "system", "content": "Play chess carefully. You must choose only a move from the legal move list."},
+                    {"role": "user", "content": prompt},
+                ])
+                raw = response[0] if isinstance(response, tuple) else response
+                matches = re.findall(r"(?<![a-h1-8])([a-h][1-8][a-h][1-8][qrbn]?)(?![a-h1-8])", str(raw).lower())
+                ai_move = next(
+                    (chess.Move.from_uci(candidate) for candidate in matches if chess.Move.from_uci(candidate) in self.board.legal_moves),
+                    None,
+                )
+                if ai_move is None:
+                    ai_move = random.choice(legal_moves)
+                    self.ai_note = "couldn't parse a legal move from my model, so I picked a legal move instead."
+                self.board.push(ai_move)
+            except Exception:
+                ai_move = random.choice(legal_moves)
+                self.board.push(ai_move)
+                self.ai_note = "my move generator hiccupped, so I picked a legal move instead."
+        await self.refresh(interaction)
+
+    @discord.ui.button(label="previous", style=discord.ButtonStyle.secondary, row=1)
+    async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = max(0, self.page - 1)
+        await interaction.response.edit_message(
+            embed=chess_embed(self.board, self.player_name, self.ai_note),
+            view=ChessGameView(self.board, self.player_id, self.player_name, self.generate_ai_response, self.page, self.ai_note),
+        )
+
+    @discord.ui.button(label="next", style=discord.ButtonStyle.secondary, row=1)
+    async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page = min(self.page_count - 1, self.page + 1)
+        await interaction.response.edit_message(
+            embed=chess_embed(self.board, self.player_name, self.ai_note),
+            view=ChessGameView(self.board, self.player_id, self.player_name, self.generate_ai_response, self.page, self.ai_note),
+        )
+
+    @discord.ui.button(label="resign", style=discord.ButtonStyle.danger, row=1)
+    async def resign(self, interaction: discord.Interaction, button: discord.ui.Button):
+        for child in self.children:
+            child.disabled = True
+        await interaction.response.edit_message(
+            content=f"{self.player_name} resigned. Herald wins this one.",
+            embed=chess_embed(self.board, self.player_name, "game ended by resignation."),
+            view=self,
+        )
+        self.stop()
+
 def build_command_tree(bot, generate_ai_response):
     
     automate_group = app_commands.Group(name="automate", description="Create automations from plain English")
@@ -1351,6 +1535,15 @@ def build_command_tree(bot, generate_ai_response):
         question = random.choice(trivia_questions)
         embed = discord.Embed(title="herald · trivia", description=question["question"], color=discord.Color.blurple())
         await interaction.response.send_message(embed=embed, view=TriviaView(question))
+
+    @game_group.command(name="chess", description="Play a game of chess against Herald")
+    async def game_chess(interaction: discord.Interaction):
+        board = chess.Board()
+        view = ChessGameView(board, interaction.user.id, interaction.user.display_name, generate_ai_response)
+        await interaction.response.send_message(
+            embed=chess_embed(board, interaction.user.display_name),
+            view=view,
+        )
 
     @game_group.command(name="riddle", description="Get a riddle and reveal its answer when ready")
     async def game_riddle(interaction: discord.Interaction):
