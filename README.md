@@ -18,7 +18,7 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 - dynamically combine supported Discord actions into plain-English automations, including role assignment, channel messages, DMs, and deleting selected members' messages during a timed rule.
 - guide server owners through welcome and verification setup.
 - manage delegated permissions for commands, automations, and full herald management.
-- launch trivia, riddles, would-you-rather, interactive chess and checkers against Herald, and playable Sudoku puzzles with /game.
+- launch trivia, riddles, would-you-rather, interactive chess and checkers against Herald, playable Sudoku puzzles, and a mobile-friendly aircraft landing challenge with touchdown FPM tracking using /game.
 - let the server owner or a Herald superuser update supported Discord role permissions.
 - provide anti spam alerts, inactivity alerts, goodbye messages, and scheduled announcements.
 - keep an audit history of important server configuration changes.
@@ -101,7 +101,7 @@ Discord Administrator permissions do not automatically grant automation access. 
 
 ## slash commands
 
-Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, `/role-permissions set`, and `/reset`.
+Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, and `/game landing`, `/role-permissions set`, and `/reset`.
 
 ## automation controls
 
