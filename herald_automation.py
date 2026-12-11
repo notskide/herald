@@ -1592,6 +1592,183 @@ class CheckersGameView(discord.ui.View):
         self.stop()
 
 
+
+
+class LandingGameState:
+    def __init__(self, player_id, player_name):
+        self.player_id = int(player_id)
+        self.player_name = str(player_name)[:80]
+        self.altitude_ft = 1600.0
+        self.distance_nm = 8.0
+        self.speed_kts = 160.0
+        self.throttle = 55
+        self.pitch = 0
+        self.bank = 0
+        self.gear_down = False
+        self.flaps = 0
+        self.fpm = -520.0
+        self.elapsed_seconds = 0
+        self.finished = False
+        self.touchdown_fpm = None
+        self.result = None
+
+
+def landing_result(state):
+    if state.distance_nm <= 0 and state.altitude_ft > 120:
+        return "overshoot"
+    if state.altitude_ft <= 0 and state.distance_nm > 0:
+        return "short"
+    if state.distance_nm <= 0 or state.altitude_ft <= 0:
+        return "touchdown"
+    return "airborne"
+
+
+def advance_landing(state):
+    if state.finished:
+        return state
+    target_fpm = -520 + state.pitch * 105 + (state.throttle - 55) * 5
+    state.fpm += (target_fpm - state.fpm) * 0.45
+    state.fpm = max(-1600.0, min(900.0, state.fpm))
+    drag = state.flaps * 0.55 + (0.65 if state.gear_down else 0)
+    state.speed_kts = max(70.0, min(220.0, state.speed_kts + (state.throttle - 50) * 0.035 - drag))
+    state.altitude_ft += state.fpm * 5 / 60
+    state.distance_nm -= state.speed_kts * 5 / 3600
+    state.elapsed_seconds += 5
+    state.distance_nm = max(0.0, state.distance_nm)
+    if state.altitude_ft <= 0 or state.distance_nm <= 0:
+        state.touchdown_fpm = round(state.fpm)
+        state.result = landing_result(state)
+        state.finished = True
+    return state
+
+
+def landing_embed(state):
+    embed = discord.Embed(title="herald · landing challenge", color=discord.Color.blurple())
+    progress = max(0, min(12, round((8.0 - state.distance_nm) / 8.0 * 12)))
+    runway = "🟩" * progress + "⬜" * (12 - progress)
+    embed.description = f"**RUNWAY 09**\n{runway}\n{state.distance_nm:.1f} NM remaining"
+    embed.add_field(name="ALTITUDE", value=f"{max(0, round(state.altitude_ft)):,} ft", inline=True)
+    embed.add_field(name="SPEED", value=f"{round(state.speed_kts)} kt", inline=True)
+    embed.add_field(name="VERTICAL SPEED", value=f"{round(state.fpm):+,} FPM", inline=True)
+    embed.add_field(name="THROTTLE", value=f"{state.throttle}%", inline=True)
+    embed.add_field(name="PITCH", value=f"{state.pitch:+d}°", inline=True)
+    embed.add_field(name="BANK", value=f"{state.bank:+d}°", inline=True)
+    embed.add_field(name="GEAR", value="DOWN" if state.gear_down else "UP", inline=True)
+    embed.add_field(name="FLAPS", value=f"{state.flaps}/2", inline=True)
+    embed.add_field(name="SIM TIME", value=f"{state.elapsed_seconds // 60:02d}:{state.elapsed_seconds % 60:02d}", inline=True)
+    if state.finished:
+        sink = abs(state.touchdown_fpm or 0)
+        if state.result == "short":
+            verdict = "landed before reaching the runway."
+        elif state.result == "overshoot":
+            verdict = "crossed the runway threshold too high."
+        else:
+            verdict = "touchdown!"
+            if not state.gear_down:
+                verdict += " gear was up."
+            elif state.touchdown_fpm < -650:
+                verdict += " hard landing."
+            elif state.touchdown_fpm > -80:
+                verdict += " very floaty touchdown."
+            elif state.speed_kts > 145:
+                verdict += " speed was high."
+            elif state.flaps == 0:
+                verdict += " flaps were not deployed."
+            elif abs(state.bank) > 1:
+                verdict += " aircraft was not wings-level."
+            else:
+                verdict += " smooth landing!"
+        embed.add_field(name="TOUCHDOWN FPM", value=f"{state.touchdown_fpm:+,} FPM", inline=True)
+        embed.add_field(name="RESULT", value=verdict, inline=False)
+        embed.set_footer(text=f"{state.player_name} · {sink:,} ft/min sink rate")
+    else:
+        embed.set_footer(text="arcade flight sim · each control tap advances 5 seconds")
+    return embed
+
+
+class LandingGameView(discord.ui.View):
+    def __init__(self, state):
+        super().__init__(timeout=900)
+        self.state = state
+        for child in self.children:
+            child.disabled = state.finished
+
+    async def interaction_check(self, interaction):
+        if interaction.user.id != self.state.player_id:
+            await interaction.response.send_message("this is someone else's landing challenge.", ephemeral=True)
+            return False
+        if self.state.finished:
+            await interaction.response.send_message("this landing challenge has ended.", ephemeral=True)
+            return False
+        return True
+
+    async def adjust(self, interaction, control):
+        state = self.state
+        if control == "throttle_down":
+            state.throttle = max(0, state.throttle - 5)
+        elif control == "throttle_up":
+            state.throttle = min(100, state.throttle + 5)
+        elif control == "pitch_down":
+            state.pitch = max(-3, state.pitch - 1)
+        elif control == "pitch_up":
+            state.pitch = min(3, state.pitch + 1)
+        elif control == "gear":
+            state.gear_down = not state.gear_down
+        elif control == "flaps":
+            state.flaps = (state.flaps + 1) % 3
+        elif control == "bank_left":
+            state.bank = max(-2, state.bank - 1)
+        elif control == "bank_center":
+            state.bank = 0
+        elif control == "bank_right":
+            state.bank = min(2, state.bank + 1)
+        advance_landing(state)
+        await interaction.response.edit_message(embed=landing_embed(state), view=LandingGameView(state))
+
+    @discord.ui.button(label="THR -", style=discord.ButtonStyle.secondary, row=0)
+    async def throttle_down(self, interaction, button):
+        await self.adjust(interaction, "throttle_down")
+
+    @discord.ui.button(label="THR +", style=discord.ButtonStyle.secondary, row=0)
+    async def throttle_up(self, interaction, button):
+        await self.adjust(interaction, "throttle_up")
+
+    @discord.ui.button(label="PITCH -", style=discord.ButtonStyle.primary, row=0)
+    async def pitch_down(self, interaction, button):
+        await self.adjust(interaction, "pitch_down")
+
+    @discord.ui.button(label="PITCH +", style=discord.ButtonStyle.primary, row=0)
+    async def pitch_up(self, interaction, button):
+        await self.adjust(interaction, "pitch_up")
+
+    @discord.ui.button(label="GEAR", style=discord.ButtonStyle.success, row=1)
+    async def gear(self, interaction, button):
+        await self.adjust(interaction, "gear")
+
+    @discord.ui.button(label="FLAPS", style=discord.ButtonStyle.success, row=1)
+    async def flaps(self, interaction, button):
+        await self.adjust(interaction, "flaps")
+
+    @discord.ui.button(label="BANK LEFT", style=discord.ButtonStyle.secondary, row=1)
+    async def bank_left(self, interaction, button):
+        await self.adjust(interaction, "bank_left")
+
+    @discord.ui.button(label="LEVEL", style=discord.ButtonStyle.secondary, row=1)
+    async def bank_center(self, interaction, button):
+        await self.adjust(interaction, "bank_center")
+
+    @discord.ui.button(label="BANK RIGHT", style=discord.ButtonStyle.secondary, row=1)
+    async def bank_right(self, interaction, button):
+        await self.adjust(interaction, "bank_right")
+
+    @discord.ui.button(label="END FLIGHT", style=discord.ButtonStyle.danger, row=2)
+    async def end_flight(self, interaction, button):
+        self.state.finished = True
+        self.state.result = "aborted"
+        await interaction.response.edit_message(content="flight ended.", embed=landing_embed(self.state), view=None)
+        self.stop()
+
+
 def make_sudoku_solution():
     digits = list(range(1, 10))
     random.shuffle(digits)
@@ -2105,6 +2282,15 @@ def build_command_tree(bot, generate_ai_response):
     async def game_sudoku(interaction: discord.Interaction):
         game = SudokuGame(interaction.user.id, interaction.user.display_name)
         await interaction.response.send_message(embed=game.embed(), view=SudokuGameView(game))
+
+    @game_group.command(name="landing", description="Fly an arcade approach and land with a recorded touchdown FPM")
+    async def game_landing(interaction: discord.Interaction):
+        state = LandingGameState(interaction.user.id, interaction.user.display_name)
+        await interaction.response.send_message(
+            content="bring it down safely. every button tap advances the flight by 5 seconds.",
+            embed=landing_embed(state),
+            view=LandingGameView(state),
+        )
 
     @game_group.command(name="riddle", description="Get a riddle and reveal its answer when ready")
     async def game_riddle(interaction: discord.Interaction):
