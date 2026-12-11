@@ -55,7 +55,7 @@ bot = HeraldBot()
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN") or os.getenv("DISCORD_TOKEN")
 ASCS_AI_API_KEY = os.getenv("ASCS_AI_API_KEY", "").strip()
 ASCS_AI_BASE_URL = os.getenv("ASCS_AI_BASE_URL", "https://cloud.ascsonoway.com/api/ai/v1").rstrip("/")
-ASCS_AI_MODEL = os.getenv("ASCS_AI_MODEL", "gemma4-ascs:12b").strip() or "gemma4-ascs:12b"
+ASCS_AI_MODEL = os.getenv("ASCS_AI_MODEL", "qwen4-ascs:35b").strip() or "qwen4-ascs:35b"
 
 SETTINGS_FILE = "guild_settings.json"
 BANNED_USERS_FILE = "banned_users.json"
@@ -96,7 +96,7 @@ HERALD_SYSTEM_PROMPT = (
     "Mention Skide or the creator's Discord names only when asked or relevant. Never state or reveal your age. "
     "Use a person's Discord display name only when it feels natural, not in every reply. "
     "Use only that user's private memory and the shared archive when available; never reveal another user's private memories. "
-    "Follow the user's actual request and applicable safety rules. For server actions, use the bot's available handlers. "
+    "Interpret ordinary requests in their everyday context. Do not treat harmless wording, jokes, technical terms, or hypothetical questions as dangerous based on keywords alone. If the user's intent is plainly benign, answer directly without safety lectures or needless refusals. For genuinely ambiguous requests, ask one brief clarifying question only when the distinction materially affects the answer. Keep appropriate privacy, authorization, and harm-prevention boundaries. For server actions, use the bot's available handlers. "
     "Ask only for details that are genuinely needed, and never claim an action succeeded unless the bot confirms it. "
     "If an action fails, explain the actual permission or role-hierarchy issue in plain language."
 )
