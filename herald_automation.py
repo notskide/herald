@@ -941,7 +941,7 @@ async def member_leave_event(bot, member):
 
 async def message_tracking(message):
     if message.guild is None or message.author.bot:
-        return
+        return False
     config = guild_config(message.guild.id)
     config["last_activity"][str(message.author.id)] = int(time.time())
     inactivity = config["inactivity"]
@@ -960,6 +960,8 @@ async def message_tracking(message):
                 continue
             if int(automation.get("target_user_id", 0)) == message.author.id:
                 await execute_actions(message.guild, message.author, automation, message=message)
+                if any(action.get("type") == "delete_message" for action in automation.get("actions", [])):
+                    return True
             continue
         matched = False
         if trigger == "message_contains":
@@ -980,6 +982,7 @@ async def message_tracking(message):
                     matched = True
         if matched:
             await execute_actions(message.guild, message.author, automation, message=message)
+    return False
 
 async def maintenance_loop(bot):
     last_inactivity_check = 0
