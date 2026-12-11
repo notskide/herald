@@ -15,7 +15,7 @@ from flask import Flask, request, jsonify, session
 import discord
 from discord import app_commands
 from discord.ext import commands
-from herald_automation import install_herald_admin, handle_owner_automation_message, handle_superuser_direct_message
+from herald_automation import install_herald_admin, handle_owner_automation_message, handle_superuser_direct_message, message_tracking
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY") or os.urandom(32)
@@ -1088,6 +1088,9 @@ async def load_recent_channel_context(message, limit=8):
 @bot.event
 async def on_message(message):
     if bot.user is not None and message.author.id == bot.user.id:
+        return
+
+    if message.guild is not None and await message_tracking(message):
         return
 
     if "@everyone" in message.content or "@here" in message.content:
