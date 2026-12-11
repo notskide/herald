@@ -20,6 +20,6 @@ jobs:
       - name: Import automation engine
         run: python -c "import herald_automation; print('Herald automation engine loaded')"
       - name: Build slash command tree
-        run: python -c "import discord; from discord.ext import commands; from herald_automation import build_command_tree; bot = commands.Bot(command_prefix='!', intents=discord.Intents.default()); build_command_tree(bot, None); assert bot.tree.get_command('herald') is None; assert bot.tree.get_command('setup') is not None; assert bot.tree.get_command('automate') is not None; assert bot.tree.get_command('automations') is not None; assert bot.tree.get_command('game') is not None; print('Herald top-level slash command tree built')"
+        run: python -c "import discord; from discord.ext import commands; from herald_automation import build_command_tree; bot = commands.Bot(command_prefix='!', intents=discord.Intents.default()); build_command_tree(bot, None); assert bot.tree.get_command('herald') is None; assert bot.tree.get_command('setup') is not None; assert bot.tree.get_command('automate') is not None; assert bot.tree.get_command('automations') is not None; assert bot.tree.get_command('game') is not None; assert bot.tree.get_command('game').get_command('chess') is not None; print('Herald slash command tree and chess command built')"
       - name: Import main bot
         run: python -c "import herald; print('Herald main bot imported')"
