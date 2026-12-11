@@ -831,6 +831,30 @@ async def message_tracking(message):
                 await channel.send(f"{message.author.mention}, please slow down a little. The server's anti-spam alert was triggered.", allowed_mentions=discord.AllowedMentions(users=True, roles=False, everyone=False))
             except (discord.Forbidden, discord.HTTPException):
                 pass
+        owner = message.guild.get_member(message.guild.owner_id)
+        if owner is None:
+            try:
+                owner = await message.guild.fetch_member(message.guild.owner_id)
+            except (discord.Forbidden, discord.HTTPException):
+                owner = None
+        if owner is not None:
+            content = (message.content or "").strip()
+            if len(content) > 700:
+                content = content[:700] + "…"
+            report = (
+                f"Herald detected possible spam in **{message.guild.name}**.\n"
+                f"Member: {message.author} (ID: {message.author.id})\n"
+                f"Channel: #{getattr(message.channel, 'name', 'unknown')}\n"
+                f"Detection: {len(bucket)} messages in {window} seconds (threshold: {threshold}).\n"
+                f"Message: {content or '[no text content]'}\n"
+                f"Jump to message: {message.jump_url}"
+            )
+            try:
+                await owner.send(report, allowed_mentions=discord.AllowedMentions.none())
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                print(f"[Herald automation] Could not DM server owner {message.guild.owner_id} about possible spam: {type(exc).__name__}: {exc}")
+        else:
+            print(f"[Herald automation] Could not resolve server owner {message.guild.owner_id} to DM about possible spam.")
 
 
 async def maintenance_loop(bot):
