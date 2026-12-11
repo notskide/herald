@@ -18,7 +18,7 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 - dynamically combine supported Discord actions into plain-English automations, including role assignment, channel messages, DMs, and deleting selected members' messages during a timed rule.
 - guide server owners through welcome and verification setup.
 - manage delegated permissions for commands, automations, and full herald management.
-- launch trivia, riddles, would-you-rather, interactive chess and checkers against Herald, playable Sudoku puzzles, and a mobile-friendly aircraft landing challenge with touchdown FPM tracking using /game.
+- launch trivia, riddles, would-you-rather, interactive chess and checkers against Herald, playable Sudoku puzzles, and a real-time, visual aircraft landing simulator with live FPM tracking using /game.
 - let the server owner or a Herald superuser update supported Discord role permissions.
 - provide anti spam alerts, inactivity alerts, goodbye messages, and scheduled announcements.
 - keep an audit history of important server configuration changes.
