@@ -18,7 +18,7 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 - assign roles and send messages to channels through approved automations.
 - guide server owners through welcome and verification setup.
 - manage delegated permissions for commands, automations, and full herald management.
-- launch trivia, riddles, and would-you-rather with /game.
+- launch trivia, riddles, would-you-rather, and interactive chess against Herald with /game.
 - let the server owner or a Herald superuser update supported Discord role permissions.
 - provide anti spam alerts, inactivity alerts, goodbye messages, and scheduled announcements.
 - keep an audit history of important server configuration changes.
@@ -44,7 +44,7 @@ set these in your hosting provider:
 - `DISCORD_BOT_TOKEN`: required discord bot token. `DISCORD_TOKEN` also works as a legacy fallback.
 - `ASCS_AI_API_KEY`: required ASCS AI API key. keep it secret and never commit it to the repository.
 - `ASCS_AI_BASE_URL`: optional ASCS AI API base URL. defaults to `https://cloud.ascsonoway.com/api/ai/v1`.
-- `ASCS_AI_MODEL`: optional model name. defaults to `gemma4-ascs:12b`.
+- `ASCS_AI_MODEL`: optional model name. defaults to `qwen4-ascs:35b`.
 - `FLASK_SECRET_KEY`: a long, random secret for web interface sessions. keep it persistent in production.
 - `PORT`: optional web health check port. defaults to `8080`.
 
@@ -100,7 +100,7 @@ Discord Administrator permissions do not automatically grant automation access. 
 
 ## slash commands
 
-Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/role-permissions set`, and `/reset`.
+Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/role-permissions set`, and `/reset`.
 
 ## automation controls
 
