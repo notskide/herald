@@ -43,7 +43,7 @@ set these in your hosting provider:
 - `DISCORD_BOT_TOKEN`: required discord bot token. `DISCORD_TOKEN` also works as a legacy fallback.
 - `ASCS_AI_API_KEY`: required ASCS AI API key. keep it secret and never commit it to the repository.
 - `ASCS_AI_BASE_URL`: optional ASCS AI API base URL. defaults to `https://cloud.ascsonoway.com/api/ai/v1`.
-- `ASCS_AI_MODEL`: optional model name. defaults to `ministral3-ascs:3b`.
+- `ASCS_AI_MODEL`: optional model name. defaults to `gemma4-ascs:12b`.
 - `FLASK_SECRET_KEY`: a long, random secret for web interface sessions. keep it persistent in production.
 - `PORT`: optional web health check port. defaults to `8080`.
 
