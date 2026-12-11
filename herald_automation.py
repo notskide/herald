@@ -1129,7 +1129,7 @@ class ChessGameView(discord.ui.View):
         return True
 
     async def refresh(self, interaction):
-        if self.board.is_game_over(claim_draw=True):
+        if self.board.is_game_over():
             for child in self.children:
                 child.disabled = True
             await interaction.edit_original_response(
@@ -1163,7 +1163,7 @@ class ChessGameView(discord.ui.View):
         await interaction.response.defer()
         self.board.push(move)
         self.ai_note = ""
-        if not self.board.is_game_over(claim_draw=True):
+        if not self.board.is_game_over():
             legal_moves = list(self.board.legal_moves)
             prompt = (
                 "You are playing a legal chess game as Black. Choose exactly one move from the supplied legal UCI "
