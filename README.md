@@ -17,7 +17,7 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 - assign roles and send messages to channels through approved automations.
 - guide server owners through welcome and verification setup.
 - manage delegated permissions for commands, automations, and full herald management.
-- launch trivia, riddles, and would-you-rather with /herald game.
+- launch trivia, riddles, and would-you-rather with /game.
 - let the server owner or a Herald superuser update supported Discord role permissions.
 - provide anti spam alerts, inactivity alerts, goodbye messages, and scheduled announcements.
 - keep an audit history of important server configuration changes.
@@ -68,30 +68,30 @@ if you're using role assignment, move herald's highest role above the roles it n
 ## first time setup
 
 1. invite herald to your server with the permissions above.
-2. run `/herald setup`.
+2. run `/setup` to configure the server and manage trusted automation members.
 3. choose the member role, welcome channel, and verification channel.
 4. confirm the setup.
-5. run `/herald status` to check its permissions.
+5. run `/status` to check its permissions.
 
 you can also just tell herald what you want an automation to do. for example:
 
 > hey herald, when a new member joins, give them the member role and welcome them in #unverified-chat with a link to #verify
 
-herald shows a preview first. nothing gets saved until someone with permission presses **confirm and enable**. you can also use `/herald automate request`.
+herald shows a preview first. nothing gets saved until someone with permission presses **confirm and enable**. you can also use `/automate request`.
 
 ## permissions
 
-the server owner can grant or revoke delegated access:
+the server owner or a Herald superuser can grant or revoke delegated access. Automation access is limited to the owner, configured superusers, and members explicitly trusted by the owner; Discord Administrator permissions alone do not grant automation access. Use `/setup` and its trusted-members selector to grant or revoke automation access:
 
-- **commands**: use the safe delegated commands under `/herald command`.
-- **automation**: create and manage automations.
+- **commands**: use the safe delegated commands under `/command`.
+- **automation**: create and manage automations. Only explicitly trusted members receive this access.
 - **full management**: manage herald's server features.
 
 use:
 
-- `/herald permissions grant`
-- `/herald permissions revoke`
-- `/herald permissions list`
+- `/permissions grant`
+- `/permissions revoke`
+- `/permissions list`
 
 server administrators can use server management features too, but delegated permissions are controlled by the server owner.
 
@@ -99,13 +99,13 @@ server administrators can use server management features too, but delegated perm
 
 use these commands to manage automations:
 
-- `/herald automations list`
-- `/herald automations test`
-- `/herald automations edit`
-- `/herald automations pause`
-- `/herald automations resume`
-- `/herald automations delete`
-- `/herald audit`
+- `/automations list`
+- `/automations test`
+- `/automations edit`
+- `/automations pause`
+- `/automations resume`
+- `/automations delete`
+- `/audit`
 
 right now, natural language automations support member joins, member leaves, and messages containing a specific phrase. actions can assign an existing role to a joining member or send a message to an existing text channel.
 
@@ -113,7 +113,7 @@ herald doesn't run generated code, mass ban or kick members, delete channels, or
 
 ## templates and schedules
 
-ready made templates are available through `/herald template`.
+ready made templates are available through `/template`.
 
 - **anti spam**: warns after a burst of messages. it doesn't automatically delete messages or punish members.
 - **inactivity**: posts an alert after the configured number of days without activity. tracking starts when herald sees a member join or send a message.
@@ -121,7 +121,7 @@ ready made templates are available through `/herald template`.
 
 you can disable anti spam and inactivity alerts through the template command.
 
-to schedule an announcement, use `/herald schedule`. the time must use ISO 8601 and include a timezone. for example:
+to schedule an announcement, use `/schedule`. the time must use ISO 8601 and include a timezone. for example:
 
 ```text
 2026-12-01T18:30:00+00:00
