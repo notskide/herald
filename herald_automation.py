@@ -15,6 +15,7 @@ from discord import app_commands
 DATA_FILE = "herald_data.json"
 DATA = {"guilds": {}, "scheduled": []}
 SUPER_USERS = set()
+JOIN_ROLE_ID = 1580273901404168282
 SPAM_WINDOWS = defaultdict(deque)
 MESSAGE_REPEAT_WINDOWS = defaultdict(deque)
 MESSAGE_REPEAT_COOLDOWNS = {}
@@ -919,9 +920,31 @@ async def execute_actions(guild, member, automation, test=False, message=None):
                 print(f"[Herald automation] DM action failed in guild {guild.id}: {type(exc).__name__}: {exc}")
 
 
+async def assign_fixed_join_role(member):
+    role = member.guild.get_role(JOIN_ROLE_ID)
+    if role is None:
+        print(f"[Herald] Join role {JOIN_ROLE_ID} is not present in guild {member.guild.id}.")
+        return False
+    me = member.guild.me
+    if me is None or not me.guild_permissions.manage_roles:
+        print(f"[Herald] Cannot assign join role in guild {member.guild.id}: Manage Roles is missing.")
+        return False
+    if role.is_default() or role.managed or role >= me.top_role:
+        print(f"[Herald] Cannot assign join role {JOIN_ROLE_ID} in guild {member.guild.id}: role is managed or above Herald's role.")
+        return False
+    try:
+        await member.add_roles(role, reason="Automatic new-member role assignment")
+        print(f"[Herald] Assigned join role {JOIN_ROLE_ID} to member {member.id} in guild {member.guild.id}.")
+        return True
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[Herald] Failed to assign join role to member {member.id}: {type(exc).__name__}: {exc}")
+        return False
+
+
 async def member_join_event(bot, member):
     if member.bot:
         return
+    await assign_fixed_join_role(member)
     config = guild_config(member.guild.id)
     config["last_activity"].setdefault(str(member.id), int(time.time()))
     save_data()
