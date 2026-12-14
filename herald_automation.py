@@ -246,6 +246,18 @@ def validate_plan(guild, incoming):
 
 
 async def plan_from_request(guild, request_text, generate_ai_response):
+    direct_role_request = re.search(
+        r"\\bnew\\s+member\\s+role\\s+(?:<@&(\\d+)>|(\\d{15,22}))\\b",
+        request_text,
+        re.IGNORECASE,
+    )
+    if direct_role_request:
+        role_id = direct_role_request.group(1) or direct_role_request.group(2)
+        return validate_plan(guild, {
+            "name": "assign role to new members",
+            "trigger": "member_join",
+            "actions": [{"type": "add_role", "role_id": role_id}],
+        })
     roles = [{"name": role.name, "id": role.id} for role in guild.roles if not role.is_default() and not role.managed]
     channels = [{"name": channel.name, "id": channel.id} for channel in guild.text_channels]
     system = (
