@@ -53,6 +53,7 @@ class HeraldBot(commands.Bot):
 bot = HeraldBot()
 
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN") or os.getenv("DISCORD_TOKEN")
+TRELISQ_API_ENABLED = False
 TRELISQ_API_KEY = os.getenv("TRELISQ_API_KEY", "").strip()
 TRELISQ_API_BASE_URL = os.getenv("TRELISQ_API_BASE_URL", "https://trelisq.wisp.uno").rstrip("/")
 TRELISQ_MODEL = os.getenv("TRELISQ_MODEL", "trelisq-swift").strip() or "trelisq-swift"
@@ -307,6 +308,8 @@ async def get_memory_channel():
 
 async def classify_memory_interaction(display_name, user_message, herald_reply, prior_context=""):
     fallback = {"category": "General", "shareable": False}
+    if not TRELISQ_API_ENABLED:
+        return fallback
     try:
         api_key = get_trelisq_api_key()
         if not api_key:
@@ -773,6 +776,8 @@ def sanitize_messages(messages):
 
 
 def generate_ai_response_sync(messages):
+    if not TRELISQ_API_ENABLED:
+        return "AI replies are temporarily disabled because Trelisq API access is turned off."
     api_key = get_trelisq_api_key()
     if not api_key:
         print("[Trelisq sync] ERROR: TRELISQ_API_KEY is missing.")
@@ -822,6 +827,8 @@ def generate_ai_response_sync(messages):
 
 
 async def generate_ai_response(messages, user_id=None, report_context=None):
+    if not TRELISQ_API_ENABLED:
+        return "AI replies are temporarily disabled because Trelisq API access is turned off.", False
     api_key = get_trelisq_api_key()
     if not api_key:
         return "i couldn't reach Trelisq: `TRELISQ_API_KEY` is missing in your hosting environment variables.", False
@@ -1471,7 +1478,7 @@ async def feedback(interaction: discord.Interaction, feedback: str):
 
     is_troll = False
     api_key = get_trelisq_api_key()
-    if api_key:
+    if TRELISQ_API_ENABLED and api_key:
         prompt = (
             f"Analyze this user feedback message: '{feedback}'. Is it spam, trolling, pure gibberish, "
             "abusive, or harmful? Reply strictly with 'YES' if it is spam/troll/harmful, or 'NO' if it is legitimate feedback."
