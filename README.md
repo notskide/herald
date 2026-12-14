@@ -103,6 +103,8 @@ Discord Administrator permissions do not automatically grant automation access. 
 
 Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, and `/game landing`, `/role-permissions set`, and `/reset`.
 
+New members are also automatically assigned Discord role `1580273901404168282` by a built-in join handler. This rule runs locally and does not call the Trelisq API or the natural-language automation planner. Herald needs **Manage Roles**, and its highest role must be above the target role.
+
 ## automation controls
 
 use these commands to manage automations:
