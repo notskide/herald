@@ -247,7 +247,7 @@ def validate_plan(guild, incoming):
 
 async def plan_from_request(guild, request_text, generate_ai_response):
     direct_role_request = re.search(
-        r"\\bnew\\s+member\\s+role\\s+(?:<@&(\\d+)>|(\\d{15,22}))\\b",
+        r"\bnew\s+member\s+role\s+(?:<@&(\d+)>|(\d{15,22}))\b",
         request_text,
         re.IGNORECASE,
     )
