@@ -1093,6 +1093,10 @@ async def on_message(message):
     if bot.user is not None and message.author.id == bot.user.id:
         return
 
+    if re.match(r"^\\s*!delete(?:\\s|$)", message.content or "", re.IGNORECASE):
+        await handle_superuser_direct_message(message, bot)
+        return
+
     if message.guild is not None and await message_tracking(message):
         return
 
