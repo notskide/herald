@@ -295,7 +295,10 @@ async def plan_from_request(guild, request_text, generate_ai_response):
         {"role": "user", "content": user},
     ])
     if failed or not response or response == "brb wifi acting up":
-        raise ValueError("Herald couldn't understand that request right now.")
+        detail = str(response or "").strip()
+        if detail and detail != "brb wifi acting up":
+            raise ValueError(f"the AI planner request failed: {detail[:500]}")
+        raise ValueError("the AI planner returned no usable response. Check the Trelisq API key, model availability, network connection, and provider logs.")
     cleaned = response.strip()
     if cleaned.startswith(chr(96) * 3):
         cleaned = cleaned.strip(chr(96)).strip()
@@ -304,13 +307,26 @@ async def plan_from_request(guild, request_text, generate_ai_response):
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start < 0 or end <= start:
-        raise ValueError("the planner did not return a usable automation plan")
+        excerpt = re.sub(r"\s+", " ", cleaned)[:350]
+        detail = f" Planner response: {excerpt}" if excerpt else " Planner response was empty."
+        raise ValueError("the AI planner did not return a JSON automation plan." + detail)
     try:
         incoming = json.loads(cleaned[start:end + 1])
     except json.JSONDecodeError as exc:
-        raise ValueError("the planner returned invalid JSON; try phrasing the request more clearly") from exc
+        excerpt = re.sub(r"\s+", " ", cleaned[start:end + 1])[:350]
+        raise ValueError(
+            f"the AI planner returned invalid JSON ({exc.msg} at line {exc.lineno}, column {exc.colno}). "
+            f"Response excerpt: {excerpt}"
+        ) from exc
+    if not isinstance(incoming, dict):
+        raise ValueError(f"the AI planner returned {type(incoming).__name__}, but an automation plan must be a JSON object.")
     if incoming.get("error"):
-        raise ValueError("that request needs an action Herald doesn't support yet")
+        reason = str(incoming.get("error")).strip()
+        raise ValueError(
+            "the AI planner could not represent this request using Herald's supported automation actions. "
+            f"Planner reason: {reason[:500] or 'no reason provided'}. "
+            "Supported actions: assign a role, send a channel message, send a direct message, or delete messages from a selected member."
+        )
     wants_existing_members = re.search(
         r"\b(existing members?|anyone who (?:doesn't|does not|don't|do not) have (?:it|that role)|"
         r"members? who (?:don't|do not|doesn't|does not) have (?:it|that role))\b",
@@ -834,7 +850,18 @@ async def handle_owner_automation_message(message, bot, generate_ai_response):
     try:
         plan = await plan_from_request(guild, content, generate_ai_response)
     except Exception as exc:
-        await message.reply(f"i couldn't turn that into an automation yet: {str(exc)[:700]}")
+        error_type = type(exc).__name__
+        error_detail = str(exc).strip() or "no additional details were provided"
+        print(
+            f"[Herald automation] Request planning failed in guild {guild.id} "
+            f"for user {message.author.id}: {error_type}: {error_detail}"
+        )
+        await message.reply(
+            f"i couldn't turn that into an automation.\n"
+            f"**Error:** {error_type}\n"
+            f"**Details:** {error_detail[:1100]}",
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
         return True
     await message.reply(embed=plan_embed(plan), view=AutomationConfirmationView(guild.id, message.author.id, plan), allowed_mentions=discord.AllowedMentions.none())
     return True
