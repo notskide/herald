@@ -586,6 +586,47 @@ async def handle_superuser_direct_message(message, bot):
 
     content = re.sub(r"[\x60*_~]", "", message.content or "").strip()
     lowered = content.casefold()
+    delete_command = re.fullmatch(r"!delete\s+(\d{15,22})", content, re.IGNORECASE)
+    if delete_command:
+        if not is_superuser(actor):
+            return False
+        target_message_id = int(delete_command.group(1))
+        me = guild.me
+        if me is None or not me.guild_permissions.manage_messages:
+            await message.reply("i need the **Manage Messages** permission to delete messages.")
+            return True
+        channels = list(guild.text_channels)
+        channels.extend(thread for thread in guild.threads if thread not in channels)
+        found_message = None
+        inaccessible = 0
+        for channel in channels:
+            try:
+                found_message = await channel.fetch_message(target_message_id)
+                break
+            except discord.NotFound:
+                continue
+            except discord.Forbidden:
+                inaccessible += 1
+            except discord.HTTPException:
+                continue
+        if found_message is None:
+            detail = " Some channels were inaccessible, so I couldn't check every location." if inaccessible else ""
+            await message.reply(f"i couldn't find message {target_message_id} in this server.{detail}")
+            return True
+        if found_message.guild is None or found_message.guild.id != guild.id:
+            await message.reply("that message isn't in this server.")
+            return True
+        try:
+            await found_message.delete(reason=f"Message deletion requested by Herald superuser {actor.id}")
+            audit_event(guild.id, actor.id, "superuser_message_deleted", f"deleted message {target_message_id} in channel {found_message.channel.id}")
+            await message.reply(f"deleted message {target_message_id} from <#{found_message.channel.id}>.")
+        except discord.Forbidden:
+            await message.reply("discord denied the deletion. Herald needs **Manage Messages** in that channel.")
+        except discord.NotFound:
+            await message.reply("that message was already deleted.")
+        except discord.HTTPException as exc:
+            await message.reply(f"discord couldn't delete that message: {str(exc)[:350]}")
+        return True
     role_permission_intent = bool(
         re.search(r"\b(role|roles)\b|<@&\d+>", content, re.IGNORECASE)
         and re.search(r"\b(permission|permissions|able to|allow|deny|manage|delete|moderate)\b", content, re.IGNORECASE)
