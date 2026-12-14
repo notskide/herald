@@ -586,10 +586,14 @@ async def handle_superuser_direct_message(message, bot):
 
     content = re.sub(r"[\x60*_~]", "", message.content or "").strip()
     lowered = content.casefold()
-    delete_command = re.fullmatch(r"!delete\s+(\d{15,22})", content, re.IGNORECASE)
-    if delete_command:
+    if re.match(r"^!delete(?:\s|$)", content, re.IGNORECASE):
         if not is_superuser(actor):
-            return False
+            await message.reply("only a Herald superuser can use !delete.")
+            return True
+        delete_command = re.fullmatch(r"!delete\s+(\d{15,22})", content, re.IGNORECASE)
+        if not delete_command:
+            await message.reply("use !delete followed by the message ID.")
+            return True
         target_message_id = int(delete_command.group(1))
         me = guild.me
         if me is None or not me.guild_permissions.manage_messages:
