@@ -43,6 +43,7 @@ set these in your hosting provider:
 
 - `DISCORD_BOT_TOKEN`: required discord bot token. `DISCORD_TOKEN` also works as a legacy fallback.
 - `ASCS_API_KEY`: required ASCS Cloud API key. keep it secret and never commit it to the repository.
+- `ASCS_API_ENABLED`: optional API switch. defaults to `true`; set it to `false` to disable AI API requests.
 - `ASCS_API_BASE_URL`: optional API base URL. defaults to `https://cloud.ascsonoway.com/api/ai/v1`; keep the `/v1` suffix and omit a trailing slash.
 - `ASCS_MODEL`: optional ASCS Cloud model ID. defaults to `strata-qwen4:35b`.
 - `FLASK_SECRET_KEY`: a long, random secret for web interface sessions. keep it persistent in production.
