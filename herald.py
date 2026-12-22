@@ -156,7 +156,7 @@ def get_ascs_api_key():
 
 
 def ascs_chat_completions_url():
-    return f"{ASCS_API_BASE_URL}/v1/chat/completions"
+    return f"{ASCS_API_BASE_URL}/chat/completions"
 
 
 
