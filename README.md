@@ -28,8 +28,8 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 
 - python 3.10 or newer.
 - a discord bot application and its token.
-- a Trelisq API key for chat, memory classification, feedback moderation, and natural-language automation planning.
-- Photo analysis requires the selected Trelisq model and API deployment to support image inputs. Image generation uses a public endpoint without a key.
+- an ASCS Cloud API key for chat, memory classification, feedback moderation, and natural-language automation planning.
+- Photo analysis requires the selected ASCS Cloud model and API deployment to support image inputs. Image generation uses a public endpoint without a key.
 
 install the dependencies:
 
@@ -42,9 +42,9 @@ python -m pip install -r requirements.txt
 set these in your hosting provider:
 
 - `DISCORD_BOT_TOKEN`: required discord bot token. `DISCORD_TOKEN` also works as a legacy fallback.
-- `TRELISQ_API_KEY`: required Trelisq API key. keep it secret and never commit it to the repository.
-- `TRELISQ_API_BASE_URL`: optional API base URL. defaults to `https://trelisq.wisp.uno`; don't include `/v1` or a trailing slash.
-- `TRELISQ_MODEL`: optional Trelisq model alias. defaults to `trelisq-swift`; `trelisq-raven` can be selected when enabled for your API key.
+- `ASCS_API_KEY`: required ASCS Cloud API key. keep it secret and never commit it to the repository.
+- `ASCS_API_BASE_URL`: optional API base URL. defaults to `https://cloud.ascsonoway.com/api/ai/v1`; keep the `/v1` suffix and omit a trailing slash.
+- `ASCS_MODEL`: optional ASCS Cloud model ID. defaults to `strata-qwen4:35b`.
 - `FLASK_SECRET_KEY`: a long, random secret for web interface sessions. keep it persistent in production.
 - `PORT`: optional web health check port. defaults to `8080`.
 
