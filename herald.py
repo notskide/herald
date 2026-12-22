@@ -56,7 +56,7 @@ DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN") or os.getenv("DISCORD_TOKEN")
 ASCS_API_ENABLED = os.getenv("ASCS_API_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
 ASCS_API_KEY = os.getenv("ASCS_API_KEY", "").strip()
 ASCS_API_BASE_URL = os.getenv("ASCS_API_BASE_URL", "https://cloud.ascsonoway.com/api/ai/v1").rstrip("/")
-ASCS_MODEL = os.getenv("ASCS_MODEL", "strata-qwen4:35b").strip() or "strata-qwen4:35b"
+ASCS_MODEL = os.getenv("ASCS_MODEL", "mellum2.1-ascs:12b-ctx128k").strip() or "mellum2.1-ascs:12b-ctx128k"
 
 SETTINGS_FILE = "guild_settings.json"
 BANNED_USERS_FILE = "banned_users.json"
