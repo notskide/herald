@@ -26,6 +26,6 @@ jobs:
       - name: Test landing simulation and visuals
         run: python -c "from herald_automation import LandingGameState, landing_visual; state = LandingGameState(1, 'pilot'); state.step(1); assert 0 < state.elapsed_seconds < 2; assert state.fpm < 0; image = landing_visual(state); assert image.size == (960, 540); state.altitude_ft = 80; state.distance_nm = 0; state.step(0.1); assert state.finished and state.touchdown_fpm is not None; print('Live landing physics, visual rendering, and touchdown FPM checks passed')"
       - name: Verify ASCS Cloud API configuration
-        run: python -c "import herald; assert herald.ASCS_API_ENABLED is True; assert herald.ASCS_API_BASE_URL == 'https://cloud.ascsonoway.com/api/ai/v1'; assert herald.ascs_chat_completions_url() == 'https://cloud.ascsonoway.com/api/ai/v1/chat/completions'; assert herald.ASCS_MODEL == 'coder-next-iq4:latest'; print('ASCS Cloud provider URL, endpoint, API switch, and model verified')"
+        run: python -c "import herald; assert herald.ASCS_API_ENABLED is True; assert herald.ASCS_API_BASE_URL == 'https://cloud.ascsonoway.com/api/ai/v1'; assert herald.ascs_chat_completions_url() == 'https://cloud.ascsonoway.com/api/ai/v1/chat/completions'; assert herald.ASCS_MODEL == 'coder-next-iq4:latest'; assert herald.STOP_ALL_DURATION == 60; assert not herald.herald_is_stopped(); print('ASCS Cloud provider URL, endpoint, API switch, and model verified')"
       - name: Import main bot
         run: python -c "import herald; print('Herald main bot imported')"
