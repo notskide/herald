@@ -6,6 +6,7 @@ import html
 import traceback
 import random
 import io
+import time
 from threading import Thread
 
 import aiohttp
@@ -37,9 +38,26 @@ intents.guilds = True
 intents.members = True
 
 
+STOP_ALL_UNTIL = 0.0
+STOP_ALL_DURATION = 60
+
+
+def herald_is_stopped():
+    return time.monotonic() < STOP_ALL_UNTIL
+
+
+class HeraldCommandTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction):
+        if herald_is_stopped():
+            if not interaction.response.is_done():
+                await interaction.response.send_message("Herald is paused right now. Try again in a minute.", ephemeral=True)
+            return False
+        return True
+
+
 class HeraldBot(commands.Bot):
     def __init__(self):
-        super().__init__(command_prefix="!", intents=intents)
+        super().__init__(command_prefix="!", intents=intents, tree_cls=HeraldCommandTree)
 
     async def setup_hook(self):
         try:
@@ -901,6 +919,8 @@ async def generate_ai_response(messages, user_id=None, report_context=None):
 
 @app.route("/", methods=["GET", "POST"])
 def home():
+    if request.method == "POST" and herald_is_stopped():
+        return "Herald is paused right now. Try again in a minute.", 503
     if "chat_history" not in session:
         session["chat_history"] = []
 
@@ -968,6 +988,8 @@ def clear_chat():
 
 @app.route("/api/chat", methods=["POST"])
 def chat_api():
+    if herald_is_stopped():
+        return jsonify({"response": "Herald is paused right now. Try again in a minute."}), 503
     data = request.get_json(silent=True) or {}
     messages = data.get("messages", [])
     if not isinstance(messages, list) or not messages:
@@ -1097,7 +1119,16 @@ async def load_recent_channel_context(message, limit=8):
 
 @bot.event
 async def on_message(message):
+    global STOP_ALL_UNTIL
     if bot.user is not None and message.author.id == bot.user.id:
+        return
+
+    if (message.content or "").strip().casefold() == "herald stop all" and message.author.id in SUPER_USERS:
+        STOP_ALL_UNTIL = time.monotonic() + STOP_ALL_DURATION
+        await message.reply("stopping all responses for 1 minute.")
+        return
+
+    if herald_is_stopped():
         return
 
     if re.match(r"^\\s*!delete(?:\\s|$)", message.content or "", re.IGNORECASE):
