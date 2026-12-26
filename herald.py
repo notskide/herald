@@ -180,6 +180,8 @@ def ascs_chat_completions_url():
 
 async def notify_superuser_api_error(error_title, error_details, report_context=None, request_summary=None):
     """DM the first configured superuser who can receive an error report."""
+    if herald_is_stopped():
+        return False
     report_context = report_context or {}
     user_message = str(report_context.get("message", "(not available)"))
     if len(user_message) > 850:
@@ -326,6 +328,8 @@ async def get_memory_channel():
 
 async def classify_memory_interaction(display_name, user_message, herald_reply, prior_context=""):
     fallback = {"category": "General", "shareable": False}
+    if herald_is_stopped():
+        return fallback
     if not ASCS_API_ENABLED:
         return fallback
     try:
@@ -450,6 +454,8 @@ def memory_search_tokens(value):
 
 
 async def refresh_memory_cache():
+    if herald_is_stopped():
+        return
     global memory_cache_ready
     async with memory_cache_refresh_lock:
         channel = await get_memory_channel()
@@ -563,6 +569,8 @@ async def load_memory(user_id, query_text=""):
 
 
 async def store_conversation_memory(user_id, display_name, user_message, herald_reply, prior_context="", timestamp=None):
+    if herald_is_stopped():
+        return
     lock = memory_user_locks.setdefault(str(user_id), asyncio.Lock())
     async with lock:
         try:
@@ -794,6 +802,8 @@ def sanitize_messages(messages):
 
 
 def generate_ai_response_sync(messages):
+    if herald_is_stopped():
+        return "Herald is paused right now. Try again in a minute."
     if not ASCS_API_ENABLED:
         return "AI replies are temporarily disabled because ASCS Cloud API access is turned off."
     api_key = get_ascs_api_key()
@@ -845,6 +855,8 @@ def generate_ai_response_sync(messages):
 
 
 async def generate_ai_response(messages, user_id=None, report_context=None):
+    if herald_is_stopped():
+        return "Herald is paused right now. Try again in a minute.", False
     if not ASCS_API_ENABLED:
         return "AI replies are temporarily disabled because ASCS Cloud API access is turned off.", False
     api_key = get_ascs_api_key()
@@ -1007,6 +1019,8 @@ def chat_api():
 @bot.event
 async def on_ready():
     global patch_notes_publish_checked
+    if herald_is_stopped():
+        return
     print(f"Logged in successfully as {bot.user}")
     if not memory_cache_ready:
         asyncio.create_task(refresh_memory_cache())
@@ -1041,6 +1055,8 @@ def build_patch_notes_embed():
 
 async def publish_patch_notes_once():
     global patch_notes_publish_checked
+    if herald_is_stopped():
+        return
     async with patch_notes_publish_lock:
         if patch_notes_publish_checked:
             return
