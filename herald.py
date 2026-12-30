@@ -16,7 +16,7 @@ from flask import Flask, request, jsonify, session
 import discord
 from discord import app_commands
 from discord.ext import commands
-from herald_automation import install_herald_admin, handle_owner_automation_message, handle_superuser_direct_message, message_tracking
+from herald_automation import install_herald_admin, handle_owner_automation_message, handle_superuser_direct_message, handle_natural_chess_request, message_tracking
 
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY") or os.urandom(32)
@@ -1306,6 +1306,8 @@ async def on_message(message):
     user_id = str(message.author.id)
 
     try:
+        if await handle_natural_chess_request(message, generate_ai_response):
+            return
         print(f"[Herald] Handling message from user ID {user_id} in channel {message.channel.id}.")
         history = await load_memory(user_id, message.content)
         recent_channel_context = await load_recent_channel_context(message)
