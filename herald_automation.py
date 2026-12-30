@@ -1635,25 +1635,25 @@ class CheckersMoveSelect(discord.ui.Select):
 
 
 CHESS_REQUEST_PATTERN = re.compile(
-    r"\\b(?:play|start|begin)\\s+(?:(?:a|the)\\s+)?(?:game\\s+of\\s+)?chess\\b|"
-    r"\\b(?:start|begin)\\s+(?:a\\s+)?chess\\s+game\\b|"
-    r"\\bchallenge\\s+(?:me\\s+)?to\\s+(?:a\\s+)?(?:game\\s+of\\s+)?chess\\b|"
-    r"\\b(?:let'?s|lets|wanna|want\\s+to|can\\s+we|could\\s+we)\\s+play\\s+(?:a\\s+)?(?:game\\s+of\\s+)?chess\\b",
+    r"\b(?:play|start|begin)\s+(?:(?:a|the)\s+)?(?:game\s+of\s+)?chess\b|"
+    r"\b(?:start|begin)\s+(?:a\s+)?chess\s+game\b|"
+    r"\bchallenge\s+(?:me\s+)?to\s+(?:a\s+)?(?:game\s+of\s+)?chess\b|"
+    r"\b(?:let'?s|lets|wanna|want\s+to|can\s+we|could\s+we)\s+play\s+(?:a\s+)?(?:game\s+of\s+)?chess\b",
     re.IGNORECASE,
 )
 
 
 def is_natural_chess_request(content):
-    text = re.sub(r"<@!?\\d+>", " ", str(content or ""))
-    text = re.sub(r"\\bherald\\b", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\\s+", " ", text).strip()
+    text = re.sub(r"<@!?\d+>", " ", str(content or ""))
+    text = re.sub(r"\bherald\b", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
     if not text:
         return False
-    if re.search(r"\\b(?:don't|dont|do not|never|can't|cannot)\\b.{0,25}\\b(?:play|start|begin|challenge)\\b", text, re.IGNORECASE):
+    if re.search(r"\b(?:don't|dont|do not|never|can't|cannot)\b.{0,25}\b(?:play|start|begin|challenge)\b", text, re.IGNORECASE):
         return False
     return bool(
         CHESS_REQUEST_PATTERN.search(text)
-        or re.fullmatch(r"(?:hey\\s+)?(?:please\\s+)?chess[?!. ]*", text, re.IGNORECASE)
+        or re.fullmatch(r"(?:hey\s+)?(?:please\s+)?chess[?!. ]*", text, re.IGNORECASE)
     )
 
 
@@ -1662,7 +1662,7 @@ def chess_game_start_payload(user, generate_ai_response):
     view = ChessModeView(user.id, user.display_name, generate_ai_response)
     embed = discord.Embed(
         title="♟ herald chess",
-        description="**Select piece → select square**\\nChoose the piece first, then its destination. No chess notation needed.\\n\\n**Chess notation**\\nChoose moves like e4, Nf3, or Bxc4 from a list.",
+        description="**Select piece → select square**\nChoose the piece first, then its destination. No chess notation needed.\n\n**Chess notation**\nChoose moves like e4, Nf3, or Bxc4 from a list.",
         color=discord.Color.blurple(),
     )
     return {
