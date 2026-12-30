@@ -18,7 +18,7 @@ herald is a casual discord bot with server tools, automations, long-term memory,
 - dynamically combine supported Discord actions into plain-English automations, including role assignment, channel messages, DMs, and deleting selected members' messages during a timed rule.
 - guide server owners through welcome and verification setup.
 - manage delegated permissions for commands, automations, and full herald management.
-- launch trivia, riddles, would-you-rather, interactive chess and checkers against Herald, playable Sudoku puzzles, and a real-time, visual aircraft landing simulator with live FPM tracking using /game.
+- launch trivia, riddles, would-you-rather, interactive chess and checkers against Herald, playable Sudoku puzzles, and a real-time, visual aircraft landing simulator with live FPM tracking using /game. Players can also ask Herald to start chess directly in chat.
 - let the server owner or a Herald superuser update supported Discord role permissions.
 - provide anti spam alerts, inactivity alerts, goodbye messages, and scheduled announcements.
 - keep an audit history of important server configuration changes.
@@ -102,7 +102,7 @@ Discord Administrator permissions do not automatically grant automation access. 
 
 ## slash commands
 
-Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, and `/game landing`, `/role-permissions set`, and `/reset`.
+Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, `/game landing`, `/role-permissions set`, and `/reset`. For chess, users can skip the command and say something like `Herald, let's play chess` in a DM, by mentioning Herald, or by replying to one of Herald's messages. Herald opens the same interactive chess game, and the request is handled locally without an AI chat request.
 
 New-member role assignment is opt-in. Ask Herald something like `new member role 1580273901404168282` to create a join automation for that role. Herald previews the rule and waits for an authorized person to confirm it; no role is assigned automatically unless a rule has been requested and enabled.
 
