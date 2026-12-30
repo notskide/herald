@@ -102,7 +102,7 @@ Discord Administrator permissions do not automatically grant automation access. 
 
 ## slash commands
 
-Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, `/game landing`, `/role-permissions set`, and `/reset`. For chess, users can skip the command and say something like `Herald, let's play chess` in a DM, by mentioning Herald, or by replying to one of Herald's messages. Herald opens the same interactive chess game, and the request is handled locally without an AI chat request.
+Commands are top-level; they no longer use a `/herald` prefix. Examples include `/setup`, `/automate request`, `/automations list`, `/game trivia`, `/game chess`, `/game checkers`, `/game sudoku`, `/game landing`, `/role-permissions set`, and `/reset`. For chess, users can skip the command and say something like `Herald, let's play chess` in a DM, by mentioning Herald, or by replying to one of Herald's messages. Herald opens the same interactive chess game directly instead of treating the request as a normal chat message.
 
 New-member role assignment is opt-in. Ask Herald something like `new member role 1580273901404168282` to create a join automation for that role. Herald previews the rule and waits for an authorized person to confirm it; no role is assigned automatically unless a rule has been requested and enabled.
 
