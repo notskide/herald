@@ -1476,7 +1476,8 @@ class ChessGameView(discord.ui.View):
             self.ai_note, self.mode,
         )
         await interaction.edit_original_response(
-            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            embed=chess_render(self.board, self.player_name, self.ai_note, self.mode)[0],
+            attachments=[chess_board_file(self.board)],
             view=new_view,
         )
 
@@ -1536,7 +1537,8 @@ class ChessGameView(discord.ui.View):
                 self.page, self.ai_note, self.mode,
             )
         await interaction.response.edit_message(
-            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            embed=chess_render(self.board, self.player_name, self.ai_note, self.mode)[0],
+            attachments=[chess_board_file(self.board)],
             view=new_view,
         )
 
@@ -1555,7 +1557,8 @@ class ChessGameView(discord.ui.View):
                 self.page, self.ai_note, self.mode,
             )
         await interaction.response.edit_message(
-            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            embed=chess_render(self.board, self.player_name, self.ai_note, self.mode)[0],
+            attachments=[chess_board_file(self.board)],
             view=new_view,
         )
 
@@ -1569,7 +1572,8 @@ class ChessGameView(discord.ui.View):
             mode="piece",
         )
         await interaction.response.edit_message(
-            embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+            embed=chess_render(self.board, self.player_name, self.ai_note, self.mode)[0],
+            attachments=[chess_board_file(self.board)],
             view=new_view,
         )
 
