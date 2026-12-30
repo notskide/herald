@@ -1190,24 +1190,76 @@ CHESS_PIECES = {
 }
 
 
-def chess_board_text(board):
-    rows = []
-    for rank in range(7, -1, -1):
-        cells = []
+def chess_board_file(board, selected_from=None):
+    import io
+    from PIL import Image, ImageDraw, ImageFont
+    tile = 112
+    margin = 64
+    size = tile * 8 + margin * 2
+    image = Image.new("RGB", (size, size), (22, 26, 35))
+    draw = ImageDraw.Draw(image)
+    try:
+        piece_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 76)
+        label_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 23)
+        title_font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 27)
+    except OSError:
+        piece_font = ImageFont.load_default()
+        label_font = ImageFont.load_default()
+        title_font = ImageFont.load_default()
+    legal_destinations = {move.to_square for move in board.legal_moves if selected_from is not None and move.from_square == selected_from}
+    last_squares = set()
+    if board.move_stack:
+        last = board.peek()
+        last_squares = {last.from_square, last.to_square}
+    draw.rounded_rectangle((10, 10, size - 10, size - 10), radius=28, fill=(31, 37, 48), outline=(67, 78, 91), width=3)
+    draw.text((margin, 20), "HERALD CHESS", font=title_font, fill=(231, 237, 241))
+    turn_text = "YOUR TURN · WHITE" if board.turn == chess.WHITE else "HERALD · BLACK"
+    if board.is_game_over():
+        turn_text = "GAME OVER"
+    draw.text((size - margin - 255, 25), turn_text, font=label_font, fill=(177, 205, 194))
+    for row in range(8):
+        rank = 7 - row
         for file_index in range(8):
-            piece = board.piece_at(chess.square(file_index, rank))
-            cells.append(CHESS_PIECES[piece.symbol()] if piece else "·")
-        rows.append(f"{rank + 1}  " + " ".join(cells))
-    rows.append("   a b c d e f g h")
-    return "\n".join(rows)
+            square = chess.square(file_index, rank)
+            x0 = margin + file_index * tile
+            y0 = margin + 42 + row * tile
+            x1 = x0 + tile
+            y1 = y0 + tile
+            fill = (235, 229, 215) if (file_index + rank) % 2 == 0 else (105, 137, 126)
+            if square in last_squares:
+                fill = (205, 168, 77)
+            if square == selected_from:
+                fill = (232, 190, 75)
+            draw.rectangle((x0, y0, x1, y1), fill=fill)
+            piece = board.piece_at(square)
+            if piece:
+                glyph = CHESS_PIECES[piece.symbol()]
+                center = (x0 + tile // 2, y0 + tile // 2 - 2)
+                if piece.color == chess.WHITE:
+                    draw.ellipse((x0 + 17, y0 + 15, x1 - 17, y1 - 15), fill=(246, 246, 239), outline=(50, 58, 68), width=4)
+                    draw.text(center, glyph, font=piece_font, fill=(48, 55, 66), anchor="mm", stroke_width=1, stroke_fill=(48, 55, 66))
+                else:
+                    draw.ellipse((x0 + 17, y0 + 15, x1 - 17, y1 - 15), fill=(43, 49, 59), outline=(229, 232, 224), width=4)
+                    draw.text(center, glyph, font=piece_font, fill=(245, 245, 235), anchor="mm", stroke_width=1, stroke_fill=(245, 245, 235))
+            elif square in legal_destinations:
+                cx, cy = x0 + tile // 2, y0 + tile // 2
+                draw.ellipse((cx - 13, cy - 13, cx + 13, cy + 13), fill=(37, 49, 55), outline=(245, 245, 235), width=3)
+    for row in range(8):
+        rank = 7 - row
+        y = margin + 42 + row * tile + tile // 2
+        draw.text((margin - 31, y), str(rank + 1), font=label_font, fill=(206, 215, 222), anchor="mm")
+        draw.text((size - margin + 31, y), str(rank + 1), font=label_font, fill=(206, 215, 222), anchor="mm")
+    for file_index in range(8):
+        x = margin + file_index * tile + tile // 2
+        draw.text((x, size - 22), chess.FILE_NAMES[file_index], font=label_font, fill=(206, 215, 222), anchor="mm")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    buffer.seek(0)
+    return discord.File(buffer, filename="chess_board.png")
 
 
-def chess_embed(board, player_name, ai_note="", mode="notation"):
-    embed = discord.Embed(
-        title="♟ herald chess",
-        description=f"```\n{chess_board_text(board)}\n```",
-        color=discord.Color.blurple(),
-    )
+def chess_embed(board, player_name, ai_note="", mode="notation", selected_from=None):
+    embed = discord.Embed(title="♟ herald chess", color=discord.Color.blurple())
     if board.is_checkmate():
         result = "checkmate — " + ("Herald wins." if board.turn == chess.WHITE else f"{player_name} wins!")
     elif board.is_stalemate():
@@ -1217,17 +1269,23 @@ def chess_embed(board, player_name, ai_note="", mode="notation"):
     elif board.can_claim_threefold_repetition() or board.can_claim_fifty_moves():
         result = "a draw can be claimed."
     elif board.is_check():
-        result = "check!"
+        result = "check! your king is under attack."
     else:
         result = "your move." if board.turn == chess.WHITE else "Herald is thinking..."
-    embed.add_field(name="position", value=result, inline=False)
-    embed.add_field(name="controls", value="select a piece, then its destination" if mode == "piece" else "choose a move in chess notation (e4, Nf3, etc.)", inline=False)
+    embed.add_field(name="turn", value=result, inline=False)
+    embed.add_field(name="how to move", value="choose a piece, then choose one of the highlighted squares" if mode == "piece" else "choose a move in chess notation (e4, Nf3, etc.)", inline=False)
     if board.move_stack:
-        embed.add_field(name="last move", value=board.peek().uci(), inline=True)
+        last = board.peek()
+        embed.add_field(name="last move", value=f"{chess.square_name(last.from_square)} → {chess.square_name(last.to_square)}", inline=True)
     if ai_note:
         embed.add_field(name="Herald", value=ai_note[:250], inline=False)
     embed.set_footer(text=f"{player_name} · white  |  Herald · black")
+    embed.set_image(url="attachment://chess_board.png")
     return embed
+
+
+def chess_render(board, player_name, ai_note="", mode="piece", selected_from=None):
+    return chess_embed(board, player_name, ai_note, mode, selected_from), chess_board_file(board, selected_from)
 
 
 class ChessMoveSelect(discord.ui.Select):
@@ -1284,7 +1342,8 @@ class ChessPieceSelect(discord.ui.Select):
         self.game.selected_from = int(self.values[0])
         self.game.destination_page = 0
         await interaction.response.edit_message(
-            embed=chess_embed(self.game.board, self.game.player_name, self.game.ai_note, "piece"),
+            embed=chess_render(self.game.board, self.game.player_name, self.game.ai_note, "piece", self.game.selected_from)[0],
+            attachments=[chess_board_file(self.game.board, self.game.selected_from)],
             view=ChessGameView(
                 self.game.board, self.game.player_id, self.game.player_name,
                 self.game.generate_ai_response, mode="piece",
@@ -1349,7 +1408,8 @@ class ChessModeView(discord.ui.View):
         view = ChessGameView(board, self.player_id, self.player_name, self.generate_ai_response, mode="piece")
         await interaction.response.edit_message(
             content="move mode: choose a piece, then choose its destination.",
-            embed=chess_embed(board, self.player_name, "", "piece"),
+            embed=chess_render(board, self.player_name, "", "piece")[0],
+            attachments=[chess_board_file(board)],
             view=view,
         )
 
@@ -1359,7 +1419,8 @@ class ChessModeView(discord.ui.View):
         view = ChessGameView(board, self.player_id, self.player_name, self.generate_ai_response, mode="notation")
         await interaction.response.edit_message(
             content="move mode: choose a move written in chess notation.",
-            embed=chess_embed(board, self.player_name, "", "notation"),
+            embed=chess_render(board, self.player_name, "", "notation")[0],
+            attachments=[chess_board_file(board)],
             view=view,
         )
 
@@ -1403,7 +1464,8 @@ class ChessGameView(discord.ui.View):
             for child in self.children:
                 child.disabled = True
             await interaction.edit_original_response(
-                embed=chess_embed(self.board, self.player_name, self.ai_note, self.mode),
+                embed=chess_render(self.board, self.player_name, self.ai_note, self.mode)[0],
+                attachments=[chess_board_file(self.board)],
                 view=self,
             )
             self.stop()
@@ -1517,7 +1579,8 @@ class ChessGameView(discord.ui.View):
             child.disabled = True
         await interaction.response.edit_message(
             content=f"{self.player_name} resigned. Herald wins this one.",
-            embed=chess_embed(self.board, self.player_name, "game ended by resignation.", self.mode),
+            embed=chess_render(self.board, self.player_name, "game ended by resignation.", self.mode)[0],
+            attachments=[chess_board_file(self.board)],
             view=self,
         )
         self.stop()
@@ -1659,18 +1722,14 @@ def is_natural_chess_request(content):
 
 def chess_game_start_payload(user, generate_ai_response):
     board = chess.Board()
-    view = ChessModeView(user.id, user.display_name, generate_ai_response)
-    embed = discord.Embed(
-        title="♟ herald chess",
-        description="**Select piece → select square**\nChoose the piece first, then its destination. No chess notation needed.\n\n**Chess notation**\nChoose moves like e4, Nf3, or Bxc4 from a list.",
-        color=discord.Color.blurple(),
-    )
+    view = ChessGameView(board, user.id, user.display_name, generate_ai_response, mode="piece")
+    embed, file = chess_render(board, user.display_name, mode="piece")
     return {
-        "content": "choose how you want to play:",
+        "content": "your game is ready. choose a piece, then pick a highlighted destination.",
         "embed": embed,
         "view": view,
+        "file": file,
     }
-
 
 async def handle_natural_chess_request(message, generate_ai_response):
     if message.author.bot or not is_natural_chess_request(message.content):
