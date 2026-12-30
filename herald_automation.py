@@ -1634,6 +1634,61 @@ class CheckersMoveSelect(discord.ui.Select):
         await self.game.play_move(interaction, path)
 
 
+CHESS_REQUEST_PATTERN = re.compile(
+    r"\\b(?:play|start|begin)\\s+(?:(?:a|the)\\s+)?(?:game\\s+of\\s+)?chess\\b|"
+    r"\\b(?:start|begin)\\s+(?:a\\s+)?chess\\s+game\\b|"
+    r"\\bchallenge\\s+(?:me\\s+)?to\\s+(?:a\\s+)?(?:game\\s+of\\s+)?chess\\b|"
+    r"\\b(?:let'?s|lets|wanna|want\\s+to|can\\s+we|could\\s+we)\\s+play\\s+(?:a\\s+)?(?:game\\s+of\\s+)?chess\\b",
+    re.IGNORECASE,
+)
+
+
+def is_natural_chess_request(content):
+    text = re.sub(r"<@!?\\d+>", " ", str(content or ""))
+    text = re.sub(r"\\bherald\\b", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\\s+", " ", text).strip()
+    if not text:
+        return False
+    if re.search(r"\\b(?:don't|dont|do not|never|can't|cannot)\\b.{0,25}\\b(?:play|start|begin|challenge)\\b", text, re.IGNORECASE):
+        return False
+    return bool(
+        CHESS_REQUEST_PATTERN.search(text)
+        or re.fullmatch(r"(?:hey\\s+)?(?:please\\s+)?chess[?!. ]*", text, re.IGNORECASE)
+    )
+
+
+def chess_game_start_payload(user, generate_ai_response):
+    board = chess.Board()
+    view = ChessModeView(user.id, user.display_name, generate_ai_response)
+    embed = discord.Embed(
+        title="♟ herald chess",
+        description="**Select piece → select square**\\nChoose the piece first, then its destination. No chess notation needed.\\n\\n**Chess notation**\\nChoose moves like e4, Nf3, or Bxc4 from a list.",
+        color=discord.Color.blurple(),
+    )
+    return {
+        "content": "choose how you want to play:",
+        "embed": embed,
+        "view": view,
+    }
+
+
+async def handle_natural_chess_request(message, generate_ai_response):
+    if message.author.bot or not is_natural_chess_request(message.content):
+        return False
+    try:
+        await message.reply(
+            **chess_game_start_payload(message.author, generate_ai_response),
+            mention_author=False,
+        )
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        print(f"[Herald games] Could not start natural-language chess for user {message.author.id}: {type(exc).__name__}: {exc}")
+        try:
+            await message.channel.send("i couldn't start the chess game here. check that Herald can send messages and use embeds.")
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+    return True
+
+
 class CheckersGameView(discord.ui.View):
     def __init__(self, board, player_id, player_name):
         super().__init__(timeout=900)
@@ -2404,13 +2459,7 @@ def build_command_tree(bot, generate_ai_response):
 
     @game_group.command(name="chess", description="Play a game of chess against Herald")
     async def game_chess(interaction: discord.Interaction):
-        board = chess.Board()
-        view = ChessModeView(interaction.user.id, interaction.user.display_name, generate_ai_response)
-        await interaction.response.send_message(
-            content="choose how you want to play:",
-            embed=discord.Embed(title="♟ herald chess", description="**Select piece → select square**\nChoose the piece first, then its destination. No chess notation needed.\n\n**Chess notation**\nChoose moves like e4, Nf3, or Bxc4 from a list.", color=discord.Color.blurple()),
-            view=view,
-        )
+        await interaction.response.send_message(**chess_game_start_payload(interaction.user, generate_ai_response))
 
     @game_group.command(name="checkers", description="Play checkers against Herald")
     async def game_checkers(interaction: discord.Interaction):
